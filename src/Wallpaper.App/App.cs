@@ -130,7 +130,7 @@ public sealed partial class App : Application
         }
 
         Trace.TraceInformation("The National Park Service has no key; opening Settings");
-        OpenSettings("nps", "Enter a National Park Service key, or choose another source.");
+        OpenSettings("Enter a National Park Service key, or choose another source.");
         return true;
     }
 
@@ -178,11 +178,26 @@ public sealed partial class App : Application
         {
             // A tray app has nowhere else to report this, and the next tick tries again.
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't update the wallpaper";
+            _status.Header = SettingsReadable() ? "Couldn't update the wallpaper" : "The settings file can't be read";
         }
         finally
         {
             _changes--;
+        }
+    }
+
+    // Named apart from other failures, since Settings can repair it.
+    private bool SettingsReadable()
+    {
+        try
+        {
+            Settings.Load(_service!.SettingsPath);
+            return true;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            return false;
         }
     }
 

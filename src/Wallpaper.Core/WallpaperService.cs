@@ -186,9 +186,6 @@ public sealed partial class WallpaperService
         return target;
     }
 
-    private IPhotoSource Find(string id) =>
-        Sources.FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ?? Sources[0];
-
     // In the order the sources are listed. Names nobody knows are ignored.
     private IReadOnlyList<IPhotoSource> Selected(Settings settings)
     {
