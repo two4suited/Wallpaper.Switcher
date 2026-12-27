@@ -25,7 +25,7 @@ public sealed class FolderSource(string defaultFolder) : IPhotoSource
     /// <summary>The setting with a leading ~ expanded, or "" if it isn't a full path.</summary>
     internal static string FullPath(string setting)
     {
-        var folder = setting.Trim();
+        var folder = (setting ?? "").Trim(); // the file may say null
         if (folder == "~" || folder.StartsWith("~/", StringComparison.Ordinal))
         {
             folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + folder[1..];

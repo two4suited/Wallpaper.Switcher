@@ -406,4 +406,37 @@ public sealed class WallpaperServiceTests : IDisposable
 
         Assert.DoesNotContain(favorite, (await service.FindCleanupAsync(null, favorites: true)).Files);
     }
+
+    [Fact]
+    public async Task A_null_photo_folder_in_the_file_does_not_stop_the_wallpaper()
+    {
+        var service = Create();
+        File.WriteAllText(service.SettingsPath, """{"Source":"pool","PhotoFolder":null}""");
+
+        await service.RefreshAsync();
+
+        Assert.Single(_setter.Applied);
+    }
+
+    [Fact]
+    public async Task Nothing_listed_is_deleted_if_the_state_is_lost_before_confirming()
+    {
+        var service = Create();
+        await service.SelectSourceAsync("pool");
+        await service.NextAsync();
+        var found = await service.FindCleanupAsync(null);
+        File.WriteAllText(Path.Combine(_root, "state.json"), "{");
+
+        Assert.Equal(0, await service.DeleteAsync(found));
+    }
+
+    [Fact]
+    public async Task Unreadable_settings_stop_a_cleanup()
+    {
+        var service = Create();
+        await service.SelectSourceAsync("pool");
+        File.WriteAllText(service.SettingsPath, "{ nope");
+
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => service.FindCleanupAsync(null, favorites: true));
+    }
 }

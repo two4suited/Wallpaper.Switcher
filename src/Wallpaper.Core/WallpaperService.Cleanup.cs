@@ -32,7 +32,8 @@ public sealed partial class WallpaperService
         {
             // Listed a while ago, so check again that none has become the wallpaper.
             var current = State.FileName;
-            deleted = cleanup.Files.Count(f => !(Path.GetDirectoryName(f) == _cacheFolder && Path.GetFileName(f) == current) && TryDelete(f));
+            deleted = cleanup.Files.Count(f =>
+                !(Path.GetDirectoryName(f) == _cacheFolder && (current is null || Path.GetFileName(f) == current)) && TryDelete(f));
             return Task.CompletedTask;
         }, cancellationToken);
         return deleted;
@@ -97,18 +98,9 @@ public sealed partial class WallpaperService
         }
     }
 
-    // The folder the user takes photos from is theirs, even if it is one of the app's own.
-    private string PhotoFolder()
-    {
-        try
-        {
-            return Wallpaper.Core.Sources.FolderSource.FullPath(Settings.Load(SettingsPath).PhotoFolder);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            return "";
-        }
-    }
+    // The folder the user takes photos from is theirs, even if it is one of the app's own. If the settings can't
+    // be read there is no telling which it is, so the error stops the cleanup.
+    private string PhotoFolder() => Wallpaper.Core.Sources.FolderSource.FullPath(Settings.Load(SettingsPath).PhotoFolder);
 
     private static bool Same(string folder, string other) =>
         other.Length > 0 && Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))
