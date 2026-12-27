@@ -21,10 +21,14 @@ internal sealed class WindowsWallpaperSetter : IWallpaperSetter
     private const uint UpdateIniFile = 0x01;
     private const uint SendChange = 0x02;
 
-    public Task SetAsync(string imagePath, CancellationToken cancellationToken = default) =>
-        SystemParametersInfo(SetDesktopWallpaper, 0, imagePath, UpdateIniFile | SendChange)
-            ? Task.CompletedTask
-            : throw new Win32Exception(Marshal.GetLastWin32Error());
+    // The call notifies other windows and can be slow, so keep it off the UI thread.
+    public Task SetAsync(string imagePath, CancellationToken cancellationToken = default) => Task.Run(() =>
+    {
+        if (!SystemParametersInfo(SetDesktopWallpaper, 0, imagePath, UpdateIniFile | SendChange))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }, cancellationToken);
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -50,8 +54,22 @@ internal sealed class MacWallpaperSetter : IWallpaperSetter
         }
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("osascript did not start.");
-        var error = await process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
+
+        // Don't let a hung script (an unanswered permission prompt, say) block later updates.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        string error;
+        try
+        {
+            error = await process.StandardError.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill();
+            throw;
+        }
+
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException($"osascript failed: {error}");

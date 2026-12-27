@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Platform;
+using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Wallpaper.App.Platform;
 using Wallpaper.Core;
@@ -15,6 +16,9 @@ public sealed class App : Application
     private readonly NativeMenuItem _info = new() { Header = "Photo info", IsEnabled = false };
     private WallpaperService? _service;
     private DispatcherTimer? _timer;
+
+    // Windows draws the tray menu with Avalonia controls, which are blank without a theme.
+    public override void Initialize() => Styles.Add(new FluentTheme());
 
     public override void OnFrameworkInitializationCompleted()
     {

@@ -77,6 +77,18 @@ public sealed class WallpaperServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_stale_feed_does_not_change_the_wallpaper()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+
+        _handler.Dates = ["20261225"];
+        await service.RefreshAsync();
+
+        Assert.Equal(["bing-20261226.jpg"], _setter.Applied);
+    }
+
+    [Fact]
     public async Task Saves_the_current_image_as_a_favorite()
     {
         var service = Create();
@@ -120,8 +132,15 @@ public sealed class WallpaperServiceTests : IDisposable
                     ? new() { Content = new StringContent(Feed.Json([.. Dates.Select(Feed.Entry)])) }
                     : MissingLargeImage && url.EndsWith("_UHD.jpg", StringComparison.Ordinal)
                         ? new(HttpStatusCode.NotFound)
-                        : new() { Content = new ByteArrayContent([1, 2, 3]) };
+                        : new() { Content = Image() };
             return Task.FromResult(response);
+        }
+
+        private static ByteArrayContent Image()
+        {
+            var content = new ByteArrayContent([1, 2, 3]);
+            content.Headers.ContentType = new("image/jpeg");
+            return content;
         }
     }
 }

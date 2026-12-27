@@ -27,7 +27,8 @@ public sealed class WallpaperService
         var state = AppState.Load(_statePath);
         var newest = images[0];
 
-        if (state.NewestSeenDate != newest.Date)
+        // Only a later date counts, so a stale copy of the feed changes nothing.
+        if (string.CompareOrdinal(newest.Date, state.NewestSeenDate) > 0)
         {
             await ApplyAsync(newest, newest.Date, cancellationToken);
         }
@@ -41,10 +42,11 @@ public sealed class WallpaperService
     public Task NextAsync(CancellationToken cancellationToken = default) => Locked(async () =>
     {
         var images = await FetchAsync(cancellationToken);
-        var currentDate = AppState.Load(_statePath).CurrentDate;
-        var index = images.ToList().FindIndex(i => i.Date == currentDate);
+        var state = AppState.Load(_statePath);
+        var index = images.ToList().FindIndex(i => i.Date == state.CurrentDate);
+        var newestSeen = string.CompareOrdinal(images[0].Date, state.NewestSeenDate) > 0 ? images[0].Date : state.NewestSeenDate!;
 
-        await ApplyAsync(images[(index + 1) % images.Count], images[0].Date, cancellationToken);
+        await ApplyAsync(images[(index + 1) % images.Count], newestSeen, cancellationToken);
     }, cancellationToken);
 
     /// <summary>Copies the current image to the favorites folder and returns the new path, or null if there is none.</summary>
@@ -89,7 +91,7 @@ public sealed class WallpaperService
         Directory.CreateDirectory(_cacheFolder);
 
         var response = await _http.GetAsync(image.ImageUrl, cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        if (!IsImage(response))
         {
             response.Dispose();
             response = await _http.GetAsync(image.FallbackUrl, cancellationToken);
@@ -98,11 +100,20 @@ public sealed class WallpaperService
         using (response)
         {
             response.EnsureSuccessStatusCode();
+            if (!IsImage(response))
+            {
+                throw new FormatException("The download is not an image.");
+            }
+
             var temporary = path + ".tmp";
             await File.WriteAllBytesAsync(temporary, await response.Content.ReadAsByteArrayAsync(cancellationToken), cancellationToken);
             File.Move(temporary, path, overwrite: true);
         }
     }
+
+    private static bool IsImage(HttpResponseMessage response) =>
+        response.IsSuccessStatusCode &&
+        response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
 
     // Keeps the two newest weeks of downloads; file names sort by date.
     private void Prune()
