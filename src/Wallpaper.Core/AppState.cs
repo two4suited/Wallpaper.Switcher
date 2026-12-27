@@ -15,6 +15,8 @@ public sealed record AppState
 
     public string Credit { get; init; } = "";
 
+    public string Description { get; init; } = "";
+
     public Uri? InfoUrl { get; init; }
 
     public DateOnly? ChangedOn { get; init; }

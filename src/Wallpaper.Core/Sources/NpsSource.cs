@@ -37,12 +37,14 @@ public sealed class NpsSource(HttpClient http) : IPhotoSource
 
                 // Only the Park Service's own work can be assumed public domain.
                 if (!credit.Contains("NPS", StringComparison.Ordinal) || credit.Contains('©') ||
-                    Json.Https(Json.Text(image, "url"), "nps.gov") is not { } address)
+                    Json.Https(Json.Text(image, "url"), "nps.gov") is not { } address ||
+                    Path.GetExtension(address.AbsolutePath).ToLowerInvariant() is not (".jpg" or ".jpeg" or ".png"))
                 {
                     continue;
                 }
 
-                photos.Add(new Photo(address.AbsolutePath, $"{Json.Text(park, "fullName")}: {Json.Text(image, "title")}", credit, address, page));
+                photos.Add(new Photo(address.AbsolutePath, $"{Json.Text(park, "fullName")}: {Json.Text(image, "title")}", credit, address, page,
+                    Description: Json.PlainText(Json.Text(image, "caption") is { Length: > 0 } caption ? caption : Json.Text(image, "altText"))));
             }
         }
 

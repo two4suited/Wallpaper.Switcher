@@ -17,8 +17,10 @@ public sealed class CommonsSource(HttpClient http) : IPhotoSource
         var category = Categories[Random.Shared.Next(Categories.Length)];
         var url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
             $"&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_{category}&gcmtype=file&gcmlimit=50" +
+            // Start at a random letter, so more of a category is reachable than its first 50 files.
+            $"&gcmstartsortkeyprefix={(char)('A' + Random.Shared.Next(20))}" +
             "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=3840" +
-            "&iiextmetadatafilter=Artist%7CLicenseShortName";
+            "&iiextmetadatafilter=Artist%7CLicenseShortName%7CImageDescription";
 
         using var document = await Json.GetAsync(http, new HttpRequestMessage(HttpMethod.Get, url), Name, cancellationToken);
         return Parse(document.RootElement);
@@ -33,8 +35,8 @@ public sealed class CommonsSource(HttpClient http) : IPhotoSource
             if (Json.Text(info, "mime") != "image/jpeg" ||
                 !Json.Child(info, "width").TryGetNumber(out var width) ||
                 !Json.Child(info, "height").TryGetNumber(out var height) ||
-                width < 1920 || width < height ||
-                Json.Https(Json.Text(info, "thumburl"), "wikimedia.org") is not { } image)
+                width < 2560 || height < 1440 || width < height || width > height * 2.5 ||
+                Best(info, width) is not { } image)
             {
                 continue;
             }
@@ -47,11 +49,19 @@ public sealed class CommonsSource(HttpClient http) : IPhotoSource
 
             photos.Add(new Photo(Json.Text(page, "title"), title,
                 string.Join(", ", new[] { artist, license }.Where(s => s.Length > 0)),
-                image, Json.Https(Json.Text(info, "descriptionurl"), "wikimedia.org")));
+                image, Json.Https(Json.Text(info, "descriptionurl"), "wikimedia.org"),
+                Description: Json.PlainText(Json.Text(Json.Child(metadata, "ImageDescription"), "value"))));
         }
 
         return photos;
     }
+
+    // The original when it is bigger than the 3840-wide copy and not enormous to download.
+    private static Uri? Best(JsonElement info, int width) =>
+        width > 3840 && Json.Child(info, "size").TryGetNumber(out var bytes) && bytes <= 40_000_000 &&
+        Json.Https(Json.Text(info, "url"), "wikimedia.org") is { } original
+            ? original
+            : Json.Https(Json.Text(info, "thumburl"), "wikimedia.org");
 }
 
 file static class NumberExtensions

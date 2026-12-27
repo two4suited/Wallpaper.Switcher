@@ -29,6 +29,12 @@ public sealed class NasaSource(HttpClient http) : IPhotoSource
         return Parse(XDocument.Load(reader));
     }
 
+    private static string Explanation(string html)
+    {
+        var text = Json.PlainText(html);
+        return text.StartsWith("Explanation:", StringComparison.Ordinal) ? text["Explanation:".Length..].Trim() : text;
+    }
+
     private static IReadOnlyList<Photo> Parse(XDocument feed)
     {
         var photos = new List<Photo>();
@@ -47,7 +53,8 @@ public sealed class NasaSource(HttpClient http) : IPhotoSource
             var credit = Json.PlainText((string?)item.Element(Apod + "credit") ?? "");
             photos.Add(new Photo(published.UtcDateTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
                 Json.PlainText((string?)item.Element("title") ?? ""), credit, address,
-                Json.Https((string?)item.Element("link") ?? "", "nasa.gov")));
+                Json.Https((string?)item.Element("link") ?? "", "nasa.gov"),
+                Description: Explanation((string?)item.Element(Apod + "explanation") ?? "")));
         }
 
         return photos.OrderByDescending(p => p.Id, StringComparer.Ordinal).ToList();

@@ -157,4 +157,42 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.NotEqual(_setter.Applied[0], _setter.Applied[1]);
         Assert.Equal([2, 3], File.ReadAllBytes(_setter.Applied[1]));
     }
+
+    private static HttpResponseMessage Png(int width, int height)
+    {
+        var bytes = new byte[24];
+        new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }.CopyTo(bytes, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(16), width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(20), height);
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new("image/png");
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content };
+    }
+
+    [Theory]
+    [InlineData(1206, 491, 3840, 2160, "b")]
+    [InlineData(1920, 1080, 3840, 2160, "b")]
+    [InlineData(1920, 1080, 800, 600, "a")]
+    public async Task Small_pictures_give_way_to_larger_ones(int aWidth, int aHeight, int bWidth, int bHeight, string expected)
+    {
+        _daily.Photos = ["a", "b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg" ? Png(aWidth, aHeight) : Png(bWidth, bHeight), _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal(expected, service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_picture_that_fails_to_download_is_passed_over()
+    {
+        _daily.Photos = ["a", "b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg"
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+            : FakeHandler.Image(), _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal("b", service.State.PhotoId);
+    }
 }

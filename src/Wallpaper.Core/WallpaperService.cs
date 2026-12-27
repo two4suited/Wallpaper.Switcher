@@ -7,6 +7,10 @@ public sealed class WallpaperService
 {
     private const int HistoryLength = 200;
     private const int CacheLength = 14;
+    private const int Attempts = 6;
+
+    // Pictures found to be too small, so they aren't downloaded again while the app runs.
+    private readonly HashSet<string> _tooSmall = [];
 
     private readonly HttpClient _http;
     private readonly IWallpaperSetter _setter;
@@ -57,12 +61,12 @@ public sealed class WallpaperService
             // Ids of a daily publisher are dates, so a stale copy of its list changes nothing.
             if (!sameSource || string.CompareOrdinal(photos[0].Id, state.NewestSeenId) > 0)
             {
-                await ApplyAsync(source, photos[0], photos[0].Id, cancellationToken);
+                await ApplyAsync(source, photos, photos[0].Id, cancellationToken);
             }
         }
         else
         {
-            await ApplyAsync(source, Pick(source, photos, state), null, cancellationToken);
+            await ApplyAsync(source, InOrder(source, photos, state), null, cancellationToken);
         }
     }, cancellationToken);
 
@@ -76,7 +80,7 @@ public sealed class WallpaperService
 
         if (!source.PublishesDaily)
         {
-            await ApplyAsync(source, Pick(source, photos, state), null, cancellationToken);
+            await ApplyAsync(source, InOrder(source, photos, state), null, cancellationToken);
             return;
         }
 
@@ -88,7 +92,8 @@ public sealed class WallpaperService
             newest = state.NewestSeenId!;
         }
 
-        await ApplyAsync(source, photos[(index + 1) % photos.Count], newest, cancellationToken);
+        var rotated = Enumerable.Range(1, photos.Count).Select(step => photos[(index + step) % photos.Count]);
+        await ApplyAsync(source, rotated, newest, cancellationToken);
     }, cancellationToken);
 
     /// <summary>Remembers the source and shows one of its photos.</summary>
@@ -155,14 +160,11 @@ public sealed class WallpaperService
         return photos.Count > 0 ? photos : throw new SourceException($"{source.Name} has no usable photos.");
     }
 
-    // A random photo not shown recently, or the one shown longest ago once all have been.
-    private static Photo Pick(IPhotoSource source, IReadOnlyList<Photo> photos, AppState state)
+    // Photos not shown recently in random order, then the ones shown longest ago.
+    private static IEnumerable<Photo> InOrder(IPhotoSource source, IReadOnlyList<Photo> photos, AppState state)
     {
         var history = state.History.ToList();
-        var unseen = photos.Where(p => !history.Contains(Key(source, p))).ToList();
-        return unseen.Count > 0
-            ? unseen[Random.Shared.Next(unseen.Count)]
-            : photos.MinBy(p => history.LastIndexOf(Key(source, p)))!;
+        return photos.OrderBy(p => history.LastIndexOf(Key(source, p))).ThenBy(_ => Random.Shared.Next()).ToList();
     }
 
     private static string Key(IPhotoSource source, Photo photo) => $"{source.Id}:{photo.Id}";
@@ -179,19 +181,80 @@ public sealed class WallpaperService
         return file.Exists ? $"|{file.LastWriteTimeUtc.Ticks}|{file.Length}" : "";
     }
 
-    private async Task ApplyAsync(IPhotoSource source, Photo photo, string? newestSeen, CancellationToken cancellationToken)
+    // Takes the first candidate that downloads and is large enough, so one bad picture doesn't block the rest.
+    private async Task ApplyAsync(IPhotoSource source, IEnumerable<Photo> candidates, string? newestSeen, CancellationToken cancellationToken)
     {
-        var key = Key(source, photo);
-        var stem = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key + Version(photo))))[..16];
+        (Photo Photo, string Path, long Pixels)? smaller = null;
+        Exception? failure = null;
+        foreach (var photo in candidates.Where(p => !_tooSmall.Contains(Key(source, p))).Take(Attempts))
+        {
+            string path;
+            try
+            {
+                path = await FetchImageAsync(source, photo, cancellationToken);
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested &&
+                e is SourceException or HttpRequestException or IOException or OperationCanceledException)
+            {
+                failure = e;
+                continue;
+            }
+
+            if (!source.SkipsSmallPictures || ImageSize.Read(path) is not var (width, height) || (width >= 2560 && height >= 1440))
+            {
+                await ShowAsync(source, photo, path, newestSeen, cancellationToken);
+                return;
+            }
+
+            // Full HD will do if nothing better turns up.
+            var pixels = (long)width * height;
+            if (width >= 1920 && height >= 1080)
+            {
+                if (pixels > (smaller?.Pixels ?? 0))
+                {
+                    smaller = (photo, path, pixels);
+                }
+            }
+            else
+            {
+                _tooSmall.Add(Key(source, photo));
+                File.Delete(path);
+            }
+        }
+
+        if (smaller is { } best)
+        {
+            await ShowAsync(source, best.Photo, best.Path, newestSeen, cancellationToken);
+            return;
+        }
+
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+
+        throw new SourceException($"{source.Name} has no large enough picture right now.");
+    }
+
+    private async Task<string> FetchImageAsync(IPhotoSource source, Photo photo, CancellationToken cancellationToken)
+    {
+        var stem = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Key(source, photo) + Version(photo))))[..16];
         var extension = photo.ImageUrl.AbsolutePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? ".png" : ".jpg";
-        var name = $"{source.Id}-{stem}{extension}";
-        var path = Path.Combine(_cacheFolder, name);
+        var path = Path.Combine(_cacheFolder, $"{source.Id}-{stem}{extension}");
 
         if (!File.Exists(path))
         {
             Directory.CreateDirectory(_cacheFolder);
             await DownloadAsync(photo, path, cancellationToken);
         }
+
+        return path;
+    }
+
+    private async Task ShowAsync(IPhotoSource source, Photo photo, string path, string? newestSeen, CancellationToken cancellationToken)
+    {
+        var key = Key(source, photo);
+        var name = Path.GetFileName(path);
 
         await _setter.SetAsync(path, cancellationToken);
 
@@ -203,6 +266,7 @@ public sealed class WallpaperService
             FileName = name,
             Title = photo.Title,
             Credit = photo.Credit,
+            Description = photo.Description,
             InfoUrl = photo.InfoUrl,
             ChangedOn = Today,
             NewestSeenId = newestSeen,
@@ -230,6 +294,11 @@ public sealed class WallpaperService
             using (response)
             {
                 response.EnsureSuccessStatusCode();
+                if (!StayedOnSite(photo.ImageUrl, response.RequestMessage?.RequestUri))
+                {
+                    throw new SourceException("The download was redirected elsewhere.");
+                }
+
                 if (!IsImage(response))
                 {
                     throw new SourceException("The download is not an image.");
@@ -240,6 +309,13 @@ public sealed class WallpaperService
         }
 
         File.Move(temporary, path, overwrite: true);
+    }
+
+    // A redirect may move between hosts of one site, but not away from it.
+    private static bool StayedOnSite(Uri asked, Uri? answered)
+    {
+        static string Site(Uri uri) => string.Join('.', uri.Host.Split('.').TakeLast(2));
+        return answered is null || (answered.Scheme == Uri.UriSchemeHttps && Site(answered) == Site(asked));
     }
 
     private static bool IsImage(HttpResponseMessage response) =>

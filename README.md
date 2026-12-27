@@ -25,7 +25,7 @@ Needs the .NET 11 SDK.
 dotnet run --project src/Wallpaper.App
 ```
 
-The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Photo info**, **Source**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
+The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Source**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
 
 The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep.
 
@@ -69,6 +69,8 @@ Turn it off before deleting the app.
 **Settings...** in the menu sets the source, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
 
 If something doesn't work, `log.txt` records what happened. It is in `~/Library/Application Support/Wallpaper.Switcher` on macOS and `%LOCALAPPDATA%\Wallpaper.Switcher` on Windows.
+
+The menu shows a short description of the picture where the source has one (Bing doesn't). Online pictures smaller than 1920×1080 are passed over, and ones of at least 2560×1440 are preferred. Your own folder isn't filtered.
 
 If a source is down, the current wallpaper stays and the app tries again every 30 minutes. It does not switch to another source.
 
