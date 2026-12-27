@@ -141,7 +141,7 @@ public sealed class UpdateTests : IDisposable
         var target = Path.Combine(_root, "installed");
         File.WriteAllText(target + ".update-old", "old");
 
-        CreateInstaller(target, "2").CleanUp();
+        CreateInstaller(target, "2").Confirm();
 
         Assert.True(File.Exists(target + ".update-old"));
     }
@@ -171,6 +171,40 @@ public sealed class UpdateTests : IDisposable
         public override bool CanSeek => false;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_previous_app_can_be_put_back(bool swapping)
+    {
+        var target = Path.Combine(_root, "installed");
+        File.WriteAllText(target, "old");
+        Action<string, string>? exchange = swapping
+            ? (a, b) => { File.Move(a, a + ".t"); File.Move(b, a); File.Move(a + ".t", b); }
+            : null;
+        var installer = new Installer(target, "app", "app",
+            (_, folder) => File.WriteAllText(Path.Combine(folder, "app"), "new"), _ => "2", exchange);
+        installer.Install("archive", "2");
+
+        Assert.True(installer.RollBack());
+
+        Assert.Equal("old", File.ReadAllText(target));
+        Assert.Equal([target], Directory.GetFileSystemEntries(_root));
+        Assert.False(installer.RollBack());
+    }
+
+    [Fact]
+    public void A_new_version_that_never_stays_up_runs_out_of_chances()
+    {
+        var probation = new Probation(Path.Combine(_root, "new.txt"));
+        probation.Begin("2");
+
+        Assert.False(probation.StartFailsTooOften("2"));
+        Assert.False(probation.StartFailsTooOften("2"));
+        Assert.True(probation.StartFailsTooOften("2"));
+        probation.End();
+        Assert.False(probation.StartFailsTooOften("2"));
+    }
+
     private static async Task AssertRejected(Updater updater)
     {
         await Assert.ThrowsAsync<SourceException>(() => updater.DownloadAsync("2026.12.27"));
@@ -189,6 +223,7 @@ public sealed class UpdateTests : IDisposable
 
         installer.Install("archive", "2");
         installer.CleanUp();
+        installer.Confirm();
 
         Assert.Equal("new", File.ReadAllText(target));
         Assert.Equal([target], Directory.GetFileSystemEntries(_root));

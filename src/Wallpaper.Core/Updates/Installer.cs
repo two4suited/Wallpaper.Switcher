@@ -5,7 +5,7 @@ namespace Wallpaper.Core.Updates;
 /// The installed copy is only moved aside once the new one is in place beside it and has started.
 /// </summary>
 public sealed class Installer(string target, string payloadName, string executableInPayload,
-    Action<string, string> extract, Func<string, string> readVersion)
+    Action<string, string> extract, Func<string, string> readVersion, Action<string, string>? exchange = null)
 {
     private string Staging => target + ".update-new";
 
@@ -57,16 +57,7 @@ public sealed class Installer(string target, string payloadName, string executab
             }
 
             Delete(Previous);
-            Move(target, Previous);
-            try
-            {
-                Move(payload, target);
-            }
-            catch
-            {
-                Move(Previous, target);
-                throw;
-            }
+            Replace(payload, Previous);
         }
         finally
         {
@@ -74,15 +65,52 @@ public sealed class Installer(string target, string payloadName, string executab
         }
     }
 
-    /// <summary>Removes what an earlier update left behind.</summary>
-    public void CleanUp()
-    {
-        TryDelete(Staging);
+    /// <summary>Removes what an interrupted update left behind.</summary>
+    public void CleanUp() => TryDelete(Staging);
 
+    /// <summary>Drops the copy kept from before the last update, once the new one has proved itself.</summary>
+    public void Confirm()
+    {
         // With nothing installed, the old copy is the only one left.
         if (File.Exists(target) || Directory.Exists(target))
         {
             TryDelete(Previous);
+        }
+    }
+
+    /// <summary>Puts the previous copy back. False if there is none.</summary>
+    public bool RollBack()
+    {
+        if (!File.Exists(Previous) && !Directory.Exists(Previous))
+        {
+            return false;
+        }
+
+        Delete(Staging);
+        Replace(Previous, Staging);
+        TryDelete(Staging);
+        return true;
+    }
+
+    // Puts replacement at the target and leaves what was there at keep.
+    private void Replace(string replacement, string keep)
+    {
+        if (exchange is not null)
+        {
+            exchange(replacement, target);
+            Move(replacement, keep);
+            return;
+        }
+
+        Move(target, keep);
+        try
+        {
+            Move(replacement, target);
+        }
+        catch
+        {
+            Move(keep, target);
+            throw;
         }
     }
 

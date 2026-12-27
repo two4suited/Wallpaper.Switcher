@@ -13,19 +13,22 @@ internal sealed class Updates
 
     private readonly string? _target;
     private readonly Installer? _installer;
+    private readonly Probation _probation = new(Path.Combine(Program.DataFolder, "new-version.txt"));
+    private readonly string _version = AppVersion.Of(typeof(Updates).Assembly);
 
     public Updates(HttpClient http)
     {
         var mac = OperatingSystem.IsMacOS();
         var runtime = (mac ? "osx-" : "win-") + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
-        Updater = new Updater(http, PublicKey(), runtime, AppVersion.Of(typeof(Updates).Assembly),
+        Updater = new Updater(http, PublicKey(), runtime, _version,
             Path.Combine(Program.DataFolder, "updates"));
 
         _target = Environment.ProcessPath is { } executable ? Installer.Target(executable, mac) : null;
         if (_target is not null)
         {
             _installer = mac
-                ? new Installer(_target, Bundle, Path.Combine(Bundle, "Contents", "MacOS", "WallpaperSwitcher"), ExtractWithDitto, ReadVersion)
+                ? new Installer(_target, Bundle, Path.Combine(Bundle, "Contents", "MacOS", "WallpaperSwitcher"), ExtractWithDitto, ReadVersion,
+                    OperatingSystem.IsMacOS() ? AtomicSwap.Exchange : null)
                 : new Installer(_target, "WallpaperSwitcher.exe", "WallpaperSwitcher.exe", ZipFile.ExtractToDirectory, ReadVersion);
         }
     }
@@ -66,8 +69,41 @@ internal sealed class Updates
             return false;
         }
 
+        _probation.Begin(version);
         Updater.Discard();
         return true;
+    }
+
+    /// <summary>
+    /// Puts the previous version back if this one has repeatedly started without ever staying up. True means the
+    /// files were replaced, so the caller must restart or exit.
+    /// </summary>
+    public bool RollBackIfFailing()
+    {
+        try
+        {
+            if (!_probation.StartFailsTooOften(_version) || _installer?.RollBack() != true)
+            {
+                return false;
+            }
+
+            Trace.TraceError($"Version {_version} didn't stay running; put the previous one back.");
+            Updater.MarkFailed(_version);
+            _probation.End();
+            return true;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            return false;
+        }
+    }
+
+    /// <summary>This version has stayed up or been quit normally, so the previous one can go.</summary>
+    public void Confirm()
+    {
+        _probation.End();
+        _installer?.Confirm();
     }
 
     /// <summary>Starts the installed copy. Release the single-instance lock first.</summary>

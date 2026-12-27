@@ -76,7 +76,7 @@ internal static class Program
         {
             using var http = PhotoSources.CreateHttpClient();
             var updates = new Updates(http);
-            replaced = updates.InstallStaged();
+            replaced = updates.RollBackIfFailing() || updates.InstallStaged();
             if (replaced)
             {
                 ReleaseInstanceLock();
