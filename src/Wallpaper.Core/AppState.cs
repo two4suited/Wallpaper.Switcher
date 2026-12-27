@@ -2,9 +2,28 @@ using System.Text.Json;
 
 namespace Wallpaper.Core;
 
-/// <summary>What is on screen now, and the newest feed image seen so far.</summary>
-public sealed record AppState(string? CurrentDate = null, string? NewestSeenDate = null)
+/// <summary>What is on screen now and what has been shown before.</summary>
+public sealed record AppState
 {
+    public string? SourceId { get; init; }
+
+    public string? PhotoId { get; init; }
+
+    public string? FileName { get; init; }
+
+    public string Title { get; init; } = "";
+
+    public string Credit { get; init; } = "";
+
+    public Uri? InfoUrl { get; init; }
+
+    public DateOnly? ChangedOn { get; init; }
+
+    public string? NewestSeenId { get; init; }
+
+    /// <summary>Recently shown photos, oldest first.</summary>
+    public IReadOnlyList<string> History { get; init; } = [];
+
     public static AppState Load(string path)
     {
         try
@@ -17,5 +36,9 @@ public sealed record AppState(string? CurrentDate = null, string? NewestSeenDate
         }
     }
 
-    public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this));
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, JsonSerializer.Serialize(this));
+    }
 }
