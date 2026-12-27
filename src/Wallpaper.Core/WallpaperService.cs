@@ -3,10 +3,9 @@ using System.Text;
 
 namespace Wallpaper.Core;
 
-public sealed class WallpaperService
+public sealed partial class WallpaperService
 {
     private const int HistoryLength = 200;
-    private const int CacheLength = 14;
     private const int Attempts = 6;
     private const long MaxDownloadBytes = 40_000_000;
     private const long MaxPixels = 100_000_000;
@@ -53,6 +52,9 @@ public sealed class WallpaperService
         var source = Find(settings.Source);
         var state = State;
         var sameSource = state.SourceId == source.Id;
+
+        // Old pictures go even on a day when the wallpaper stays.
+        Prune();
 
         // Only a daily publisher needs asking more than once a day.
         if (sameSource && state.ChangedOn == Today && !source.PublishesDaily)
@@ -340,6 +342,14 @@ public sealed class WallpaperService
         var key = Key(source, photo);
         var name = Path.GetFileName(path);
 
+        // Age counts from when a picture was last on screen, so mark the outgoing one as well as the new one.
+        if (State.FileName is { } outgoing && File.Exists(Path.Combine(_cacheFolder, outgoing)))
+        {
+            File.SetLastWriteTimeUtc(Path.Combine(_cacheFolder, outgoing), _time.GetUtcNow().UtcDateTime);
+        }
+
+        File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
+
         await _setter.SetAsync(path, cancellationToken);
 
         var history = State.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
@@ -356,7 +366,7 @@ public sealed class WallpaperService
             NewestSeenId = newestSeen,
             History = history,
         }.Save(_statePath);
-        Prune(path);
+        Prune();
     }
 
     private async Task DownloadAsync(Photo photo, string path, CancellationToken cancellationToken)
@@ -442,18 +452,6 @@ public sealed class WallpaperService
     private static bool IsImage(HttpResponseMessage response) =>
         response.IsSuccessStatusCode &&
         response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
-
-    private void Prune(string current)
-    {
-        var old = new DirectoryInfo(_cacheFolder).GetFiles()
-            .Where(f => f.FullName != Path.GetFullPath(current))
-            .OrderByDescending(f => f.CreationTimeUtc)
-            .Skip(CacheLength - 1);
-        foreach (var file in old)
-        {
-            file.Delete();
-        }
-    }
 
     private async Task Locked(Func<Task> action, CancellationToken cancellationToken)
     {

@@ -75,6 +75,8 @@ If something doesn't work, `log.txt` records what happened. It is in `~/Library/
 
 The menu shows a short description of the picture where the source has one (Bing doesn't). Online pictures smaller than 1920×1080 are passed over, and ones of at least 2560×1440 are preferred. Your own folder isn't filtered.
 
+**Settings...** also manages downloaded pictures. Those not shown for 7 days are deleted automatically; choose 30 days, or keep them. **Delete now** removes all but the current one, or the older ones, after asking. Even when you keep them, only the newest 200 downloads are stored. On macOS, another Space may still be showing a deleted picture until the wallpaper is next set there. Favorites are kept unless you tick **Delete saved favorites too**, and your photo folder is never touched.
+
 If a source is down, the current wallpaper stays and the app tries again every 30 minutes. It does not switch to another source.
 
 On macOS, allow the request to control System Events the first time, or the wallpaper can't be changed. Only the Space you are viewing on each display is updated.
