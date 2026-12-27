@@ -23,20 +23,20 @@ internal sealed class WindowsWallpaperSetter : IWallpaperSetter
     private const uint SendChange = 0x02;
 
     // The call notifies other windows and can be slow, so keep it off the UI thread.
-    public Task SetAsync(string imagePath, CancellationToken cancellationToken = default) => Task.Run(() =>
+    public Task SetAsync(string imagePath, bool fill, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
-        FitToScreen();
+        SetStyle(fill);
         if (!SystemParametersInfo(SetDesktopWallpaper, 0, imagePath, UpdateIniFile | SendChange))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
     }, cancellationToken);
 
-    // "Fit": the whole picture, not cropped to fill the screen.
-    private static void FitToScreen()
+    // "Fill" (10) crops to cover the screen; "Fit" (6) shows the whole picture.
+    private static void SetStyle(bool fill)
     {
         using var desktop = Registry.CurrentUser.CreateSubKey(@"Control Panel\Desktop");
-        desktop.SetValue("WallpaperStyle", "6");
+        desktop.SetValue("WallpaperStyle", fill ? "10" : "6");
         desktop.SetValue("TileWallpaper", "0");
     }
 
@@ -48,14 +48,15 @@ internal sealed class WindowsWallpaperSetter : IWallpaperSetter
 [SupportedOSPlatform("macos")]
 internal sealed class MacWallpaperSetter : IWallpaperSetter
 {
-    // Every screen shows the whole picture, scaled up or down, with black where the shapes differ.
-    private const string FitScript = """
+    // Scales the picture up or down on every screen. Where the shapes differ, it is either cropped to cover
+    // the screen or shown whole on black.
+    private const string SetScript = """
         ObjC.import('AppKit');
         function run(argv) {
             var url = $.NSURL.fileURLWithPath(argv[0]);
             var options = $.NSMutableDictionary.alloc.init;
             options.setObjectForKey($.NSNumber.numberWithInt($.NSImageScaleProportionallyUpOrDown), $.NSWorkspaceDesktopImageScalingKey);
-            options.setObjectForKey($.NSNumber.numberWithBool(false), $.NSWorkspaceDesktopImageAllowClippingKey);
+            options.setObjectForKey($.NSNumber.numberWithBool(argv[1] === 'fill'), $.NSWorkspaceDesktopImageAllowClippingKey);
             options.setObjectForKey($.NSColor.colorWithSRGBRedGreenBlueAlpha(0, 0, 0, 1), $.NSWorkspaceDesktopImageFillColorKey);
             var screens = $.NSScreen.screens;
             for (var i = 0; i < screens.count; i++) {
@@ -67,12 +68,12 @@ internal sealed class MacWallpaperSetter : IWallpaperSetter
         }
         """;
 
-    public async Task SetAsync(string imagePath, CancellationToken cancellationToken = default)
+    public async Task SetAsync(string imagePath, bool fill, CancellationToken cancellationToken = default)
     {
         // Asking AppKit, not System Events, lets the scaling be set too, and needs no permission.
         // The path is passed as an argument so it is never read as script text.
         var start = new ProcessStartInfo("/usr/bin/osascript") { RedirectStandardError = true };
-        foreach (var argument in new[] { "-l", "JavaScript", "-e", FitScript, imagePath })
+        foreach (var argument in new[] { "-l", "JavaScript", "-e", SetScript, imagePath, fill ? "fill" : "fit" })
         {
             start.ArgumentList.Add(argument);
         }

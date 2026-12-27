@@ -24,6 +24,12 @@ internal sealed record PictureActions(
 internal sealed class SettingsWindow : Window
 {
     private readonly ComboBox _source = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _fill = new()
+    {
+        ItemsSource = new[] { "Fit the whole picture", "Fill the screen (crops the edges)" },
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+
     private readonly TextBox _npsKey = new() { PasswordChar = '\u2022', PlaceholderText = "Only needed for the National Park Service" };
     private readonly TextBox _folder = new() { PlaceholderText = "Pictures/Wallpaper.Switcher Photos" };
     private readonly CheckBox _autoUpdate = new() { Content = "Update automatically" };
@@ -48,6 +54,7 @@ internal sealed class SettingsWindow : Window
         var settings = view.Settings;
         _source.ItemsSource = view.Sources.Select(s => s.Name).ToList();
         _source.SelectedIndex = Math.Max(0, view.Sources.ToList().FindIndex(s => s.Id.Equals(settings.Source, StringComparison.OrdinalIgnoreCase)));
+        _fill.SelectedIndex = settings.FillScreen ? 1 : 0;
         _npsKey.Text = settings.NpsApiKey;
         _folder.Text = settings.PhotoFolder;
         _autoUpdate.IsChecked = settings.AutoUpdate;
@@ -86,6 +93,7 @@ internal sealed class SettingsWindow : Window
             var edited = settings with
             {
                 Source = view.Sources[_source.SelectedIndex].Id,
+                FillScreen = _fill.SelectedIndex == 1,
                 NpsApiKey = _npsKey.Text ?? "",
                 PhotoFolder = _folder.Text ?? "",
                 AutoUpdate = _autoUpdate.IsChecked == true,
@@ -125,6 +133,7 @@ internal sealed class SettingsWindow : Window
             Children =
             {
                 Label("Photo source"), _source,
+                Label("Picture size"), _fill,
                 Label("National Park Service key"), Beside(_npsKey, showKey), getKey,
                 Label("Photo folder"), Beside(_folder, browse),
                 _startAtLogin, _autoUpdate,
