@@ -22,6 +22,11 @@ jobs:
           global-json-file: global.json
       - run: dotnet build --configuration Release
       - run: dotnet test --configuration Release --no-build
+      # A published app can fail to start where the build output runs.
+      - run: dotnet publish src/Wallpaper.App --configuration Release --output published
+        shell: bash
+      - run: ./published/WallpaperSwitcher --version
+        shell: bash
 
   # Calls the real photo services. An outage is reported as a skipped test; a wrong answer fails.
   live-sources:

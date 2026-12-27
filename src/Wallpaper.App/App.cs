@@ -88,7 +88,7 @@ public sealed class App : Application
             menu.Items.Add(item);
         }
 
-        using var icon = AssetLoader.Open(new Uri("avares://Wallpaper.App/Assets/tray.png"));
+        using var icon = AssetLoader.Open(new Uri("avares://WallpaperSwitcher/Assets/tray.png"));
         return new TrayIcon { Icon = new WindowIcon(icon), ToolTipText = "Wallpaper Switcher", Menu = menu };
     }
 

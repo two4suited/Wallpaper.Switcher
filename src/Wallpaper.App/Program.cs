@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Wallpaper.Core;
@@ -12,10 +13,17 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Exits before touching anything, so a build can be checked for being able to start.
+        if (args is ["--version"])
+        {
+            Console.WriteLine(typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+            return;
+        }
+
         using var instance = SingleInstance.TryAcquire(DataFolder);
         if (instance is null)
         {
-            Console.Error.WriteLine("Wallpaper Switcher is already running.");
+            Console.Error.WriteLine("Wallpaper Switcher is already running, or its lock file can't be opened.");
             return;
         }
 

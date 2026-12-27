@@ -22,14 +22,14 @@ Windows, in PowerShell (use `win-arm64` on Arm):
 
 ```powershell
 dotnet publish src/Wallpaper.App -c Release -r win-x64 --self-contained -o "$env:LOCALAPPDATA\Programs\Wallpaper.Switcher"
-& "$env:LOCALAPPDATA\Programs\Wallpaper.Switcher\Wallpaper.App.exe"
+& "$env:LOCALAPPDATA\Programs\Wallpaper.Switcher\WallpaperSwitcher.exe"
 ```
 
 macOS (use `osx-x64` on an Intel Mac):
 
 ```bash
 dotnet publish src/Wallpaper.App -c Release -r osx-arm64 --self-contained -o "$HOME/Applications/Wallpaper.Switcher"
-nohup "$HOME/Applications/Wallpaper.Switcher/Wallpaper.App" >/dev/null 2>&1 &
+nohup "$HOME/Applications/Wallpaper.Switcher/WallpaperSwitcher" >/dev/null 2>&1 &
 ```
 
 Double-clicking the Mac file opens a Terminal window; starting at login does not.
@@ -37,7 +37,7 @@ Double-clicking the Mac file opens a Terminal window; starting at login does not
 Then choose **Start at login** from the menu of the published copy. It is off by default and registers the copy that is running, so do not enable it from a `dotnet run` build, which lives in the build output. If you move the app, turn it off and on again.
 
 - Windows adds a `Wallpaper.Switcher` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If you disable it in Task Manager, the menu still shows it as on; enable it there again.
-- macOS writes `~/Library/LaunchAgents/com.github.two4suited.wallpaper-switcher.plist`, which takes effect at the next login.
+- macOS writes `~/Library/LaunchAgents/com.github.two4suited.wallpaper-switcher.plist`, which takes effect at the next login. If you switch it off in System Settings under Login Items, the menu still shows it as on; switch it back on there.
 
 Turn it off before deleting the app.
 

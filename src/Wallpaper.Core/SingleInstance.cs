@@ -6,7 +6,7 @@ namespace Wallpaper.Core;
 /// </summary>
 public static class SingleInstance
 {
-    /// <summary>Returns the lock to keep until exit, or null if another copy holds it.</summary>
+    /// <summary>Returns the lock to keep until exit, or null if it can't be taken, usually because another copy holds it.</summary>
     public static IDisposable? TryAcquire(string folder)
     {
         Directory.CreateDirectory(folder);
@@ -14,7 +14,7 @@ public static class SingleInstance
         {
             return new FileStream(Path.Combine(folder, "instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
         }
