@@ -51,7 +51,7 @@ Chosen option: "Avalonia", because it has a built-in `TrayIcon` control that cov
 ### WPF
 
 * Good, because it allows a richer UI than Windows Forms.
-* Bad, because it runs only on Windows and needs a library such as H.NotifyIcon for the tray.
+* Bad, because it runs only on Windows and has no tray control of its own; it needs Windows Forms' `NotifyIcon` or a library such as H.NotifyIcon.
 
 ### WinUI 3
 
