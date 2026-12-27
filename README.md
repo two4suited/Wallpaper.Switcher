@@ -10,9 +10,36 @@ Needs the .NET 11 SDK.
 dotnet run --project src/Wallpaper.App
 ```
 
-The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Photo info**, **Source**, **Open settings file** and **Quit**.
+The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Photo info**, **Source**, **Open settings file**, **Start at login** and **Quit**. Only one copy runs at a time.
 
 The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep.
+
+## Run in the background
+
+`dotnet run` keeps a terminal open. To run without one, publish the app to a folder that will stay put. Quit the app before publishing over it.
+
+Windows, in PowerShell (use `win-arm64` on Arm):
+
+```powershell
+dotnet publish src/Wallpaper.App -c Release -r win-x64 --self-contained -o "$env:LOCALAPPDATA\Programs\Wallpaper.Switcher"
+& "$env:LOCALAPPDATA\Programs\Wallpaper.Switcher\Wallpaper.App.exe"
+```
+
+macOS (use `osx-x64` on an Intel Mac):
+
+```bash
+dotnet publish src/Wallpaper.App -c Release -r osx-arm64 --self-contained -o "$HOME/Applications/Wallpaper.Switcher"
+nohup "$HOME/Applications/Wallpaper.Switcher/Wallpaper.App" >/dev/null 2>&1 &
+```
+
+Double-clicking the Mac file opens a Terminal window; starting at login does not.
+
+Then choose **Start at login** from the menu of the published copy. It is off by default and registers the copy that is running, so do not enable it from a `dotnet run` build, which lives in the build output. If you move the app, turn it off and on again.
+
+- Windows adds a `Wallpaper.Switcher` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If you disable it in Task Manager, the menu still shows it as on; enable it there again.
+- macOS writes `~/Library/LaunchAgents/com.github.two4suited.wallpaper-switcher.plist`, which takes effect at the next login.
+
+Turn it off before deleting the app.
 
 ## Sources
 
