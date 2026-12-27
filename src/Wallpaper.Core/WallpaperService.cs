@@ -7,6 +7,8 @@ public sealed partial class WallpaperService
 {
     private const int HistoryLength = 200;
     private const int Attempts = 6;
+    private const long MaxDownloadBytes = 40_000_000;
+    private const long MaxPixels = 100_000_000;
 
     // Pictures found to be too small, so they aren't downloaded again while the app runs.
     private readonly HashSet<string> _unfit = [];
@@ -204,17 +206,33 @@ public sealed partial class WallpaperService
         Exception? failure = null;
         var first = true;
         var missedNewest = false;
-        foreach (var photo in candidates.Where(p => !_unfit.Contains(Key(source, p)))
-            .OrderBy(p => _failed.Contains(Key(source, p)) && !daily).Take(Attempts))
+        var attempts = 0;
+        foreach (var candidate in candidates.Where(p => !_unfit.Contains(Key(source, p)))
+            .OrderBy(p => _failed.Contains(Key(source, p)) && !daily))
         {
+            if (attempts++ >= Attempts)
+            {
+                break;
+            }
+
+            var photo = candidate;
             var newest = daily && first;
             first = false;
             string path;
             (int Width, int Height)? size;
             try
             {
+                photo = await source.CompleteAsync(photo, cancellationToken);
                 path = await FetchImageAsync(source, photo, cancellationToken);
                 size = source.SkipsSmallPictures ? ImageSize.Read(path) : null;
+            }
+            catch (SourceException e) when (e.Unsuitable)
+            {
+                // Known without fetching the picture, or never going to work, so it costs no attempt.
+                _unfit.Add(Key(source, candidate));
+                failure = e;
+                attempts--;
+                continue;
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested &&
                 e is SourceException or HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
@@ -234,7 +252,8 @@ public sealed partial class WallpaperService
             }
 
             _failed.Remove(Key(source, photo));
-            var shaped = size is var (w, h) && w >= h && w <= h * 2.5;
+            // Enormous pictures are passed over too: they take too much memory to show.
+            var shaped = size is var (w, h) && w >= h && w <= h * 2.5 && (long)w * h <= MaxPixels;
             var fullHd = shaped && size is { Width: >= 1920, Height: >= 1080 };
             if (!source.SkipsSmallPictures || (fullHd && (newest || size is { Width: >= 2560, Height: >= 1440 })))
             {
@@ -354,11 +373,15 @@ public sealed partial class WallpaperService
         }
         else
         {
-            var response = await _http.GetAsync(photo.ImageUrl, cancellationToken);
+            // Headers first, so an oversized file is refused before it is fetched. The client's own timeout
+            // then doesn't cover the body, so set one for the whole download.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(120));
+            var response = await _http.GetAsync(photo.ImageUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (!IsImage(response) && photo.FallbackUrl is not null)
             {
                 response.Dispose();
-                response = await _http.GetAsync(photo.FallbackUrl, cancellationToken);
+                response = await _http.GetAsync(photo.FallbackUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             }
 
             using (response)
@@ -374,11 +397,44 @@ public sealed partial class WallpaperService
                     throw new SourceException("The download is not an image.");
                 }
 
-                await File.WriteAllBytesAsync(temporary, await response.Content.ReadAsByteArrayAsync(cancellationToken), cancellationToken);
+                await SaveCappedAsync(response, temporary, timeout.Token);
             }
         }
 
         File.Move(temporary, path, overwrite: true);
+    }
+
+    // Counted while copying, since a server needn't say how long a file is.
+    private static async Task SaveCappedAsync(HttpResponseMessage response, string path, CancellationToken cancellationToken)
+    {
+        var tooLarge = SourceException.NotSuitable("The picture is too large to download.");
+        if (response.Content.Headers.ContentLength > MaxDownloadBytes)
+        {
+            throw tooLarge;
+        }
+
+        try
+        {
+            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var target = File.Create(path);
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+            {
+                if ((total += read) > MaxDownloadBytes)
+                {
+                    throw tooLarge;
+                }
+
+                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+        }
+        catch
+        {
+            File.Delete(path);
+            throw;
+        }
     }
 
     // A redirect may move between hosts of one site, but not away from it.

@@ -305,4 +305,54 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.Equal("3", service.State.PhotoId);
         Assert.Equal("4", service.State.NewestSeenId);
     }
+
+    [Fact]
+    public async Task An_oversized_picture_of_the_day_is_passed_over_even_without_a_stated_length()
+    {
+        _daily.Photos = ["2", "1"];
+        var service = Create(r =>
+        {
+            if (r.RequestUri!.AbsolutePath != "/2.jpg")
+            {
+                return FakeHandler.Image();
+            }
+
+            var content = new StreamContent(new Endless());
+            content.Headers.ContentType = new("image/jpeg");
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content };
+        }, _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal("1", service.State.PhotoId);
+        Assert.Equal("2", service.State.NewestSeenId);
+        Assert.Single(Directory.GetFiles(Path.Combine(_root, "images")));
+    }
+
+    // 50 MB and no length.
+    private sealed class Endless : Stream
+    {
+        private long _left = 50_000_000;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = (int)Math.Min(count, _left);
+            _left -= n;
+            return n;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }
