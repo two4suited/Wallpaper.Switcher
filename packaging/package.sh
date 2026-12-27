@@ -16,6 +16,9 @@ dotnet publish "$root/src/Wallpaper.App" --configuration Release --runtime "$rid
   -p:Version="$version" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
   -p:DebugType=none --output "$work/publish"
 
+# Native packages ship their own large debug symbols, which DebugType doesn't cover.
+rm -f "$work/publish"/*.pdb
+
 name="WallpaperSwitcher-$version-$rid.zip"
 case $rid in
   win-*)

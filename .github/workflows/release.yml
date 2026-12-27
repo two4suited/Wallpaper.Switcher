@@ -15,9 +15,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: windows-latest, rid: win-x64 }
+          - { os: windows-latest, rid: win-x64, start: true }
           - { os: windows-latest, rid: win-arm64 }
-          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-latest, rid: osx-arm64, start: true }
           - { os: macos-latest, rid: osx-x64 }
     runs-on: ${{ matrix.os }}
     steps:
@@ -39,7 +39,22 @@ jobs:
           fi
       - run: ./packaging/package.sh ${{ matrix.rid }} "$VERSION" artifacts
         shell: bash
-      - uses: actions/upload-artifact@v4
+      # Only where the runner can execute what it built.
+      - name: Start the packaged app
+        if: matrix.start
+        shell: bash
+        run: |
+          if [[ ${{ matrix.rid }} == win-* ]]; then
+            7z x artifacts/*.zip -ounpacked >/dev/null
+            app=unpacked/WallpaperSwitcher.exe
+          else
+            ditto -x -k artifacts/*.zip unpacked
+            app="unpacked/Wallpaper Switcher.app/Contents/MacOS/WallpaperSwitcher"
+          fi
+          actual=$("$app" --version | tr -d '\r')
+          echo "Started version $actual"
+          [[ $actual == "$VERSION" ]]
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.rid }}
           path: artifacts/*.zip
@@ -52,7 +67,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true

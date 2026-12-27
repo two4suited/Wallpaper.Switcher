@@ -4,12 +4,14 @@ A tray app that sets a new wallpaper of an interesting place every day, from the
 
 ## Install
 
-Download the zip for your computer from the [latest release](https://github.com/two4suited/Wallpaper.Switcher/releases/latest): `win-x64` or `win-arm64` for Windows, `osx-arm64` for Apple silicon Macs, `osx-x64` for Intel Macs. `SHA256SUMS` lists their checksums. The downloads include .NET, and they are not signed by a registered developer, so each system warns you the first time.
+Download the zip for your computer from the [latest release](https://github.com/two4suited/Wallpaper.Switcher/releases/latest): `win-x64` or `win-arm64` for Windows, `osx-arm64` for Apple silicon Macs, `osx-x64` for Intel Macs (macOS 14 or later). `SHA256SUMS` lists their checksums. The downloads include .NET, and they are not signed by a registered developer, so each system warns you the first time.
 
 - **Windows:** unzip into a folder that will stay put, such as `%LOCALAPPDATA%\Programs\Wallpaper.Switcher`, and run `WallpaperSwitcher.exe`. If SmartScreen stops it, choose **More info**, then **Run anyway**.
 - **macOS:** unzip and move **Wallpaper Switcher** to Applications. Open it once, then allow it under **System Settings > Privacy & Security** with **Open Anyway**.
 
 Then choose **Start at login** from the menu if you want it. The menu also shows the version.
+
+To update, quit the app and replace it with the new download. macOS may ask again to let it control System Events; allow it, or the wallpaper can't change.
 
 ## Run from source
 
