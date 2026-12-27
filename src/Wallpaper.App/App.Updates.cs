@@ -42,6 +42,22 @@ public sealed partial class App
         }
     }
 
+    /// <summary>
+    /// Installs a downloaded update and restarts, if automatic updates are on and nothing is going on.
+    /// Otherwise the next tick tries again, and the menu still offers to restart.
+    /// </summary>
+    private async Task RestartIfUpdatedAsync(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        if (_stagedVersion is null || _changes > 0 || _settingsWindow is not null || !_updates!.CanInstall || !AutoUpdateEnabled() ||
+            _updates.Updater.HasFailed(_stagedVersion))
+        {
+            return;
+        }
+
+        Trace.TraceInformation("Restarting to update to " + _stagedVersion);
+        await UpdateExclusivelyAsync(() => InstallAsync(desktop));
+    }
+
     private Task OnUpdateClickedAsync(IClassicDesktopStyleApplicationLifetime desktop) => UpdateExclusivelyAsync(async () =>
     {
         // The label says what a click does: install what is downloaded, unless something newer is out.
@@ -159,8 +175,10 @@ public sealed partial class App
     private async Task InstallAsync(IClassicDesktopStyleApplicationLifetime desktop)
     {
         _update.Header = "Installing the update...";
+        SetInstalling(true);
         if (!await Task.Run(_updates!.InstallStaged))
         {
+            SetInstalling(false);
             _stagedVersion = null;
             _status.Header = "Couldn't install the update";
             return;
@@ -178,6 +196,15 @@ public sealed partial class App
         }
 
         desktop.Shutdown();
+    }
+
+    private void SetInstalling(bool installing)
+    {
+        _installing = installing;
+        foreach (var item in _blockedWhileInstalling)
+        {
+            item.IsEnabled = !installing;
+        }
     }
 
     private void MarkUpdate() =>

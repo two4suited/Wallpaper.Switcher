@@ -21,7 +21,7 @@ Installed copies should update themselves in the background. The downloads carry
 
 Chosen option: "A small updater that checks a signature made with the project's key". The release workflow signs `SHA256SUMS` with an ECDSA P-256 key held in the `UPDATE_SIGNING_KEY` secret, and the app carries the public half. It installs an archive only if the signature is valid and the list names that exact file, which includes the version.
 
-An update is downloaded in the background and installed on the next start, or from the menu. The new app is unpacked beside the old one and started with `--version` before they are swapped.
+An update is downloaded in the background and installed when the app is idle, after which it restarts itself; otherwise on the next start, or from the menu. The new app is unpacked beside the old one and started with `--version` before they are swapped.
 
 Velopack relies on operating system code signing, which these downloads don't have, and would replace the packaging.
 

@@ -23,6 +23,11 @@ public sealed partial class App : Application
     private readonly IStartupRegistration _startup = StartupRegistrations.ForCurrentPlatform();
     private WallpaperService? _service;
     private DispatcherTimer? _timer;
+    private int _changes;
+
+    // While an update is installed the app is about to exit, so nothing new may start.
+    private bool _installing;
+    private readonly List<NativeMenuItem> _blockedWhileInstalling = [];
 
     // Windows draws the tray menu with Avalonia controls, which are blank without a theme.
     public override void Initialize() => Styles.Add(new FluentTheme());
@@ -49,12 +54,14 @@ public sealed partial class App : Application
             {
                 await RunAsync(s => s.RefreshAsync());
                 await CheckForUpdateDailyAsync();
+                await RestartIfUpdatedAsync(desktop);
             };
             _timer.Start();
             Dispatcher.UIThread.Post(async () =>
             {
                 await RunAsync(s => s.RefreshAsync());
                 await CheckForUpdateDailyAsync();
+                await RestartIfUpdatedAsync(desktop);
             });
         }
 
@@ -105,6 +112,8 @@ public sealed partial class App : Application
         var quit = new NativeMenuItem { Header = "Quit" };
         quit.Click += (_, _) => desktop.Shutdown();
 
+        _blockedWhileInstalling.AddRange([next, sourceMenu, settings, _startAtLogin, _autoUpdate]);
+
         var menu = new NativeMenu();
         foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit })
         {
@@ -147,6 +156,12 @@ public sealed partial class App : Application
 
     private async Task RunAsync(Func<WallpaperService, Task> action)
     {
+        if (_installing)
+        {
+            return;
+        }
+
+        _changes++;
         try
         {
             await action(_service!);
@@ -170,6 +185,10 @@ public sealed partial class App : Application
             // A tray app has nowhere else to report this, and the next tick tries again.
             Trace.TraceError(e.ToString());
             _status.Header = "Couldn't update the wallpaper";
+        }
+        finally
+        {
+            _changes--;
         }
 
         MarkSource();
