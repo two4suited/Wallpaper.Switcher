@@ -14,5 +14,5 @@ public static class PhotoSources
 
     /// <summary>Every source; the first is the default.</summary>
     public static IReadOnlyList<IPhotoSource> All(HttpClient http, string defaultFolder) =>
-        [new BingSource(http), new CommonsSource(http), new NpsSource(CreateHttpClient(followRedirects: false)), new NasaSource(http), new FolderSource(defaultFolder)];
+        [new BingSource(http), new CommonsSource(http), new CommonsDailySource(http), new NpsSource(CreateHttpClient(followRedirects: false)), new NasaSource(http), new NasaStationSource(http), new EsoSource(http), new FolderSource(defaultFolder)];
 }

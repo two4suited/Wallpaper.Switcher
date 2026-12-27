@@ -62,6 +62,9 @@ Turn it off before deleting the app.
 | --- | --- |
 | Bing daily image (default) | None. The feed is unofficial. |
 | Wikimedia Commons featured landscapes | None |
+| Wikimedia Commons picture of the day | None. Not always a place. |
+| Earth from the space station | None. Crew photos from NASA's image library. |
+| ESO picture of the week | None. Observatories and the sky, CC BY 4.0. |
 | National Park Service | Free key from [nps.gov](https://www.nps.gov/subjects/developer/get-started.htm), entered in Settings |
 | NASA picture of the day | None. Reads NASA's Astronomy Picture of the Day feed. |
 | My photo folder | Put JPG or PNG files in `Pictures/Wallpaper.Switcher Photos`, or choose a folder in Settings |

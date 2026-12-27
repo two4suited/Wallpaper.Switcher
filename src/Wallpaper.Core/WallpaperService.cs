@@ -8,6 +8,8 @@ public sealed class WallpaperService
     private const int HistoryLength = 200;
     private const int CacheLength = 14;
     private const int Attempts = 6;
+    private const long MaxDownloadBytes = 40_000_000;
+    private const long MaxPixels = 100_000_000;
 
     // Pictures found to be too small, so they aren't downloaded again while the app runs.
     private readonly HashSet<string> _unfit = [];
@@ -202,15 +204,17 @@ public sealed class WallpaperService
         Exception? failure = null;
         var first = true;
         var missedNewest = false;
-        foreach (var photo in candidates.Where(p => !_unfit.Contains(Key(source, p)))
+        foreach (var candidate in candidates.Where(p => !_unfit.Contains(Key(source, p)))
             .OrderBy(p => _failed.Contains(Key(source, p)) && !daily).Take(Attempts))
         {
+            var photo = candidate;
             var newest = daily && first;
             first = false;
             string path;
             (int Width, int Height)? size;
             try
             {
+                photo = await source.CompleteAsync(photo, cancellationToken);
                 path = await FetchImageAsync(source, photo, cancellationToken);
                 size = source.SkipsSmallPictures ? ImageSize.Read(path) : null;
             }
@@ -232,7 +236,8 @@ public sealed class WallpaperService
             }
 
             _failed.Remove(Key(source, photo));
-            var shaped = size is var (w, h) && w >= h && w <= h * 2.5;
+            // Enormous pictures are passed over too: they take too much memory to show.
+            var shaped = size is var (w, h) && w >= h && w <= h * 2.5 && (long)w * h <= MaxPixels;
             var fullHd = shaped && size is { Width: >= 1920, Height: >= 1080 };
             if (!source.SkipsSmallPictures || (fullHd && (newest || size is { Width: >= 2560, Height: >= 1440 })))
             {
@@ -349,11 +354,15 @@ public sealed class WallpaperService
         }
         else
         {
-            var response = await _http.GetAsync(photo.ImageUrl, cancellationToken);
+            // Headers first, so an oversized file is refused before it is fetched. The client's own timeout
+            // then doesn't cover the body, so set one for the whole download.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(120));
+            var response = await _http.GetAsync(photo.ImageUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (!IsImage(response) && photo.FallbackUrl is not null)
             {
                 response.Dispose();
-                response = await _http.GetAsync(photo.FallbackUrl, cancellationToken);
+                response = await _http.GetAsync(photo.FallbackUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             }
 
             using (response)
@@ -369,7 +378,12 @@ public sealed class WallpaperService
                     throw new SourceException("The download is not an image.");
                 }
 
-                await File.WriteAllBytesAsync(temporary, await response.Content.ReadAsByteArrayAsync(cancellationToken), cancellationToken);
+                if (response.Content.Headers.ContentLength > MaxDownloadBytes)
+                {
+                    throw new SourceException("The picture is too large to download.");
+                }
+
+                await File.WriteAllBytesAsync(temporary, await response.Content.ReadAsByteArrayAsync(timeout.Token), timeout.Token);
             }
         }
 

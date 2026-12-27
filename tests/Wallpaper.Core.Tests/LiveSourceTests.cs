@@ -16,6 +16,9 @@ public class LiveSourceTests
     [InlineData("commons")]
     [InlineData("nasa")]
     [InlineData("nps")]
+    [InlineData("commons-daily")]
+    [InlineData("nasa-station")]
+    [InlineData("eso")]
     public async Task Returns_a_downloadable_photo(string id)
     {
         using var http = PhotoSources.CreateHttpClient();
@@ -28,13 +31,15 @@ public class LiveSourceTests
                 var photos = await source.GetPhotosAsync(new Settings { NpsApiKey = "DEMO_KEY" });
 
                 Assert.NotEmpty(photos);
-                using var response = await http.GetAsync(photos[0].ImageUrl, HttpCompletionOption.ResponseHeadersRead);
+                var photo = await source.CompleteAsync(photos[0]);
+                Assert.NotEmpty(photo.Credit);
+                using var response = await http.GetAsync(photo.ImageUrl, HttpCompletionOption.ResponseHeadersRead);
                 if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests)
                 {
                     throw SourceException.Answered(source.Name, response.StatusCode);
                 }
 
-                Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} for {photos[0].ImageUrl}");
+                Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} for {photo.ImageUrl}");
                 Assert.StartsWith("image/", response.Content.Headers.ContentType?.MediaType);
                 return;
             }
