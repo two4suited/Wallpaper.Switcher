@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "rejected"
 date: 2026-12-26
 decision-makers: Brian Sheridan
 ---
@@ -17,9 +17,9 @@ The app needs a new photo of an interesting place every day. Which service shoul
 
 ## Decision Outcome
 
-Preferred by the owner: "Unsplash API". It is not accepted yet, because the [Unsplash guideline on replicating Unsplash](https://help.unsplash.com/en/articles/2511257-guideline-replicating-unsplash) names wallpaper applications as something the API may not be used for.
+"Unsplash API" was preferred but rejected, because the [Unsplash guideline on replicating Unsplash](https://help.unsplash.com/en/articles/2511257-guideline-replicating-unsplash) names wallpaper applications as something the API may not be used for.
 
-Until this is settled, the app uses the Bing feed.
+See [ADR-0003](0003-offer-several-free-sources.md) for what replaced it.
 
 ### Consequences
 

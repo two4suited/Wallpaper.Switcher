@@ -1,4 +1,3 @@
-using System.Net;
 using Wallpaper.Core;
 
 namespace Wallpaper.Core.Tests;
@@ -6,54 +5,70 @@ namespace Wallpaper.Core.Tests;
 public sealed class WallpaperServiceTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory().FullName;
-    private readonly FakeHandler _handler = new();
     private readonly FakeSetter _setter = new();
+    private readonly FakeClock _clock = new();
+    private readonly FakeSource _daily = new("daily", true, "20261226", "20261225");
+    private readonly FakeSource _pool = new("pool", false, "a", "b", "c");
 
-    private WallpaperService Create() =>
-        new(new HttpClient(_handler), _setter, _root, Path.Combine(_root, "favorites"));
+    private WallpaperService Create() => new(new HttpClient(new FakeHandler(_ => FakeHandler.Image())), _setter,
+        [_daily, _pool], _root, Path.Combine(_root, "favorites"), _clock);
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     [Fact]
-    public async Task Refresh_applies_a_new_image_once()
+    public async Task A_pool_changes_once_a_day_without_repeats()
     {
         var service = Create();
+        var shown = new List<string>();
+        await service.SelectSourceAsync("pool");
+        shown.Add(service.State.PhotoId!);
 
         await service.RefreshAsync();
-        await service.RefreshAsync();
+        Assert.Single(_setter.Applied);
+        Assert.Equal(1, _pool.Fetches);
 
-        Assert.Equal(["bing-20261226.jpg"], _setter.Applied);
+        for (var day = 0; day < 2; day++)
+        {
+            _clock.Now = _clock.Now.AddDays(1);
+            await service.RefreshAsync();
+            shown.Add(service.State.PhotoId!);
+        }
+
+        Assert.Equal(["a", "b", "c"], shown.Order());
+
+        _clock.Now = _clock.Now.AddDays(1);
+        await service.RefreshAsync();
+        Assert.Equal(shown[0], service.State.PhotoId);
     }
 
     [Fact]
-    public async Task Refresh_keeps_the_users_choice_until_a_newer_image_appears()
+    public async Task A_daily_source_changes_only_for_a_newer_picture()
     {
         var service = Create();
         await service.RefreshAsync();
         await service.NextAsync();
-
         await service.RefreshAsync();
-        Assert.Equal("20261225", service.Current?.Date);
+        Assert.Equal("20261225", service.State.PhotoId);
 
-        _handler.Dates = ["20261227", "20261226", "20261225"];
+        _daily.Photos = ["20261225"];
         await service.RefreshAsync();
-        Assert.Equal("20261227", service.Current?.Date);
+        Assert.Equal(2, _setter.Applied.Count);
+
+        _daily.Photos = ["20261227", "20261226"];
+        await service.RefreshAsync();
+        Assert.Equal("20261227", service.State.PhotoId);
     }
 
     [Fact]
-    public async Task Next_wraps_back_to_the_newest()
+    public async Task The_chosen_source_is_remembered()
     {
-        var service = Create();
-        await service.RefreshAsync();
+        await Create().SelectSourceAsync("pool");
 
-        await service.NextAsync();
-        await service.NextAsync();
-
-        Assert.Equal("20261226", service.Current?.Date);
+        Assert.Equal("pool", Settings.Load(Create().SettingsPath).Source);
     }
 
     [Fact]
-    public async Task Failed_apply_is_retried_on_the_next_refresh()
+    public async Task A_failed_apply_is_retried()
     {
         var service = Create();
         _setter.Fail = true;
@@ -66,26 +81,14 @@ public sealed class WallpaperServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Uses_the_fallback_url_when_the_large_image_is_missing()
-    {
-        _handler.MissingLargeImage = true;
-
-        await Create().RefreshAsync();
-
-        Assert.Contains(_handler.Requests, r => r.EndsWith("_1920x1080.jpg", StringComparison.Ordinal));
-        Assert.Single(_setter.Applied);
-    }
-
-    [Fact]
-    public async Task A_stale_feed_does_not_change_the_wallpaper()
+    public async Task A_broken_settings_file_is_not_overwritten()
     {
         var service = Create();
-        await service.RefreshAsync();
+        File.WriteAllText(service.SettingsPath, "{ nope");
 
-        _handler.Dates = ["20261225"];
-        await service.RefreshAsync();
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => service.SelectSourceAsync("pool"));
 
-        Assert.Equal(["bing-20261226.jpg"], _setter.Applied);
+        Assert.Equal("{ nope", File.ReadAllText(service.SettingsPath));
     }
 
     [Fact]
@@ -99,48 +102,19 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.True(File.Exists(service.SaveFavorite()));
     }
 
-    private sealed class FakeSetter : IWallpaperSetter
+    [Fact]
+    public async Task Keeps_only_the_newest_downloads()
     {
-        public List<string> Applied { get; } = [];
-        public bool Fail { get; set; }
+        _pool.Photos = [.. Enumerable.Range(0, 20).Select(i => i.ToString())];
+        var service = Create();
+        await service.SelectSourceAsync("pool");
 
-        public Task SetAsync(string imagePath, CancellationToken cancellationToken = default)
+        for (var i = 0; i < 19; i++)
         {
-            if (Fail)
-            {
-                throw new InvalidOperationException("Nope.");
-            }
-
-            Applied.Add(Path.GetFileName(imagePath));
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class FakeHandler : HttpMessageHandler
-    {
-        public string[] Dates { get; set; } = ["20261226", "20261225"];
-        public bool MissingLargeImage { get; set; }
-        public List<string> Requests { get; } = [];
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var url = request.RequestUri!.AbsoluteUri;
-            Requests.Add(url);
-
-            HttpResponseMessage response =
-                request.RequestUri == BingFeed.FeedUrl
-                    ? new() { Content = new StringContent(Feed.Json([.. Dates.Select(Feed.Entry)])) }
-                    : MissingLargeImage && url.EndsWith("_UHD.jpg", StringComparison.Ordinal)
-                        ? new(HttpStatusCode.NotFound)
-                        : new() { Content = Image() };
-            return Task.FromResult(response);
+            await service.NextAsync();
         }
 
-        private static ByteArrayContent Image()
-        {
-            var content = new ByteArrayContent([1, 2, 3]);
-            content.Headers.ContentType = new("image/jpeg");
-            return content;
-        }
+        Assert.Equal(14, Directory.GetFiles(Path.Combine(_root, "images")).Length);
+        Assert.True(File.Exists(_setter.Applied[^1]));
     }
 }

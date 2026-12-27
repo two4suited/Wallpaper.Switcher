@@ -22,3 +22,15 @@ jobs:
           global-json-file: global.json
       - run: dotnet build --configuration Release
       - run: dotnet test --configuration Release --no-build
+
+  # Calls the real photo services, so a failure here can mean an outage rather than a bug.
+  live-sources:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet test tests/Wallpaper.Core.Tests --filter LiveSourceTests --logger "console;verbosity=detailed"
+        env:
+          LIVE_TESTS: "1"

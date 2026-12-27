@@ -14,6 +14,8 @@ public sealed class App : Application
 {
     private readonly NativeMenuItem _status = new() { Header = "Starting...", IsEnabled = false };
     private readonly NativeMenuItem _info = new() { Header = "Photo info", IsEnabled = false };
+    private readonly NativeMenuItem _credit = new() { Header = "", IsEnabled = false, IsVisible = false };
+    private readonly Dictionary<string, NativeMenuItem> _sourceItems = [];
     private WallpaperService? _service;
     private DispatcherTimer? _timer;
 
@@ -24,11 +26,14 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            var http = PhotoSources.CreateHttpClient();
             _service = new WallpaperService(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
+                http,
                 WallpaperSetters.ForCurrentPlatform(),
+                PhotoSources.All(http, Path.Combine(pictures, "Wallpaper.Switcher Photos")),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Wallpaper.Switcher"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Wallpaper.Switcher Favorites"));
+                Path.Combine(pictures, "Wallpaper.Switcher Favorites"));
 
             TrayIcon.SetIcons(this, new TrayIcons { CreateTrayIcon(desktop) });
 
@@ -52,11 +57,25 @@ public sealed class App : Application
 
         _info.Click += (_, _) => OpenInfo();
 
+        var sources = new NativeMenu();
+        foreach (var source in _service!.Sources)
+        {
+            var item = new NativeMenuItem { Header = source.Name };
+            item.Click += async (_, _) => await RunAsync(s => s.SelectSourceAsync(source.Id));
+            _sourceItems.Add(source.Id, item);
+            sources.Items.Add(item);
+        }
+
+        var sourceMenu = new NativeMenuItem { Header = "Source", Menu = sources };
+        var settings = new NativeMenuItem { Header = "Open settings file" };
+        settings.Click += (_, _) => OpenSettings();
+        MarkSource();
+
         var quit = new NativeMenuItem { Header = "Quit" };
         quit.Click += (_, _) => desktop.Shutdown();
 
         var menu = new NativeMenu();
-        foreach (var item in new NativeMenuItemBase[] { _status, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), quit })
+        foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, new NativeMenuItemSeparator(), quit })
         {
             menu.Items.Add(item);
         }
@@ -70,17 +89,66 @@ public sealed class App : Application
         try
         {
             await action(_service!);
-            if (_service!.Current is { } current)
+            var state = _service!.State;
+            if (state.PhotoId is not null)
             {
-                _status.Header = current.Title.Length > 0 ? current.Title : current.Copyright;
-                _info.IsEnabled = current.InfoUrl is not null;
+                _status.Header = state.Title.Length > 0 ? state.Title : "Untitled photo";
+                _credit.Header = state.Credit;
+                _credit.IsVisible = state.Credit.Length > 0;
+                _info.IsEnabled = state.InfoUrl is not null;
             }
+        }
+        catch (SourceException e)
+        {
+            _status.Header = e.Message;
         }
         catch (Exception e)
         {
             // A tray app has nowhere else to report this, and the next tick tries again.
             Trace.TraceError(e.ToString());
             _status.Header = "Couldn't update the wallpaper";
+        }
+
+        MarkSource();
+    }
+
+    private void MarkSource()
+    {
+        try
+        {
+            var selected = Settings.Load(_service!.SettingsPath).Source;
+            foreach (var source in _service.Sources)
+            {
+                var mark = source.Id.Equals(selected, StringComparison.OrdinalIgnoreCase) ? "\u2713 " : "";
+                _sourceItems[source.Id].Header = mark + source.Name;
+            }
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            _status.Header = "The settings file can't be read";
+        }
+    }
+
+    private void OpenSettings()
+    {
+        try
+        {
+            var path = _service!.SettingsPath;
+            if (!File.Exists(path))
+            {
+                new Settings().Save(path);
+            }
+
+            var start = OperatingSystem.IsWindows()
+                ? new ProcessStartInfo("notepad.exe") { ArgumentList = { path } }
+                : new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-t", path } };
+            Process.Start(start)?.Dispose();
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            _status.Header = "Couldn't open the settings file";
         }
     }
 
@@ -99,7 +167,7 @@ public sealed class App : Application
 
     private void OpenInfo()
     {
-        if (_service?.Current?.InfoUrl is not { } url)
+        if (_service?.State.InfoUrl is not { } url || url.Scheme != Uri.UriSchemeHttps)
         {
             return;
         }
