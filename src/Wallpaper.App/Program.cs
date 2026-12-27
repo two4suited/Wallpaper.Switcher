@@ -59,7 +59,7 @@ internal static class Program
             }
 
             var file = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite));
-            Trace.Listeners.Add(new TextWriterTraceListener(file) { TraceOutputOptions = TraceOptions.DateTime });
+            Trace.Listeners.Add(new QuietTraceListener(file) { TraceOutputOptions = TraceOptions.DateTime });
             Trace.AutoFlush = true;
             Trace.TraceInformation("Started version " + AppVersion.Of(typeof(Program).Assembly));
         }

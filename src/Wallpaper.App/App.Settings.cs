@@ -9,10 +9,20 @@ public sealed partial class App
 {
     private SettingsWindow? _settingsWindow;
 
-    private void OpenSettings()
+    // What the open window was last saved or opened with, to tell what the user changed since.
+    private Settings _shownSettings = new();
+
+    /// <summary>Opens the window, or brings it forward. A source can be preselected, with why it needs attention.</summary>
+    private void OpenSettings(string? source = null, string? why = null)
     {
         try
         {
+            if (source is not null)
+            {
+                // Reopen, so the window shows what was asked for.
+                _settingsWindow?.Close();
+            }
+
             if (_settingsWindow is null)
             {
                 Settings shown;
@@ -27,11 +37,12 @@ public sealed partial class App
                     notice = "The saved settings can't be read. Saving replaces them; a copy is kept as settings.json.bak.";
                 }
 
-                var view = new SettingsView(shown, [.. _service!.Sources.Select(s => (s.Id, s.Name))],
-                    _startup.IsEnabled, _updates!.CanInstall, notice);
+                _shownSettings = shown;
+                var view = new SettingsView(shown with { Source = source ?? shown.Source }, [.. _service!.Sources.Select(s => (s.Id, s.Name))],
+                    _startup.IsEnabled, _updates!.CanInstall, why ?? notice);
                 var startedAtLogin = view.StartAtLogin;
                 _settingsWindow = new SettingsWindow(view, (edited, startAtLogin) =>
-                    SaveSettingsAsync(shown, edited, startAtLogin == startedAtLogin ? null : startAtLogin));
+                    SaveSettingsAsync(edited, startAtLogin == startedAtLogin ? null : startAtLogin));
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();
             }
@@ -47,7 +58,7 @@ public sealed partial class App
     }
 
     /// <summary>Saves what changed. Returns what went wrong, for the window to show, or null.</summary>
-    private async Task<string?> SaveSettingsAsync(Settings shown, Settings edited, bool? startAtLogin)
+    private async Task<string?> SaveSettingsAsync(Settings edited, bool? startAtLogin)
     {
         try
         {
@@ -56,7 +67,20 @@ public sealed partial class App
                 return problem;
             }
 
+            var shown = _shownSettings;
             var (before, after) = await _service!.UpdateSettingsAsync(current => SettingsForm.Merge(current, shown, edited));
+            _shownSettings = edited;
+
+            // Act on what was saved first, so a failure to change start at login can't skip it.
+            MarkSource();
+            if (before.AutoUpdate != after.AutoUpdate)
+            {
+                ApplyAutoUpdate(after.AutoUpdate);
+            }
+
+            // Show the result without making the window wait for a download.
+            var newFolder = after.Source == "folder" && before.PhotoFolder != after.PhotoFolder;
+            _ = RunAsync(s => newFolder ? s.NextAsync() : s.RefreshAsync());
 
             if (startAtLogin == true)
             {
@@ -68,15 +92,6 @@ public sealed partial class App
             }
 
             MarkStartAtLogin();
-            MarkSource();
-            if (before.AutoUpdate != after.AutoUpdate)
-            {
-                ApplyAutoUpdate(after.AutoUpdate);
-            }
-
-            // Show the result without making the window wait for a download.
-            var newFolder = after.Source == "folder" && before.PhotoFolder != after.PhotoFolder;
-            _ = RunAsync(s => newFolder ? s.NextAsync() : s.RefreshAsync());
             return null;
         }
         catch (SourceException e)
