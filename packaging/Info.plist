@@ -21,7 +21,5 @@
   <!-- A menu bar app, with no Dock icon. -->
   <key>LSUIElement</key>
   <true/>
-  <key>NSAppleEventsUsageDescription</key>
-  <string>Wallpaper Switcher asks System Events to change your desktop picture.</string>
 </dict>
 </plist>

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Win32;
 using Wallpaper.Core;
 
 namespace Wallpaper.App.Platform;
@@ -24,11 +25,20 @@ internal sealed class WindowsWallpaperSetter : IWallpaperSetter
     // The call notifies other windows and can be slow, so keep it off the UI thread.
     public Task SetAsync(string imagePath, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
+        FitToScreen();
         if (!SystemParametersInfo(SetDesktopWallpaper, 0, imagePath, UpdateIniFile | SendChange))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
     }, cancellationToken);
+
+    // "Fit": the whole picture, not cropped to fill the screen.
+    private static void FitToScreen()
+    {
+        using var desktop = Registry.CurrentUser.CreateSubKey(@"Control Panel\Desktop");
+        desktop.SetValue("WallpaperStyle", "6");
+        desktop.SetValue("TileWallpaper", "0");
+    }
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -38,17 +48,31 @@ internal sealed class WindowsWallpaperSetter : IWallpaperSetter
 [SupportedOSPlatform("macos")]
 internal sealed class MacWallpaperSetter : IWallpaperSetter
 {
+    // Every screen shows the whole picture, scaled up or down, with black where the shapes differ.
+    private const string FitScript = """
+        ObjC.import('AppKit');
+        function run(argv) {
+            var url = $.NSURL.fileURLWithPath(argv[0]);
+            var options = $.NSMutableDictionary.alloc.init;
+            options.setObjectForKey($.NSNumber.numberWithInt($.NSImageScaleProportionallyUpOrDown), $.NSWorkspaceDesktopImageScalingKey);
+            options.setObjectForKey($.NSNumber.numberWithBool(false), $.NSWorkspaceDesktopImageAllowClippingKey);
+            options.setObjectForKey($.NSColor.colorWithSRGBRedGreenBlueAlpha(0, 0, 0, 1), $.NSWorkspaceDesktopImageFillColorKey);
+            var screens = $.NSScreen.screens;
+            for (var i = 0; i < screens.count; i++) {
+                var error = Ref();
+                if (!$.NSWorkspace.sharedWorkspace.setDesktopImageURLForScreenOptionsError(url, screens.objectAtIndex(i), options, error)) {
+                    throw new Error(ObjC.unwrap(error[0].localizedDescription));
+                }
+            }
+        }
+        """;
+
     public async Task SetAsync(string imagePath, CancellationToken cancellationToken = default)
     {
+        // Asking AppKit, not System Events, lets the scaling be set too, and needs no permission.
         // The path is passed as an argument so it is never read as script text.
         var start = new ProcessStartInfo("/usr/bin/osascript") { RedirectStandardError = true };
-        foreach (var argument in new[]
-        {
-            "-e", "on run argv",
-            "-e", "tell application \"System Events\" to tell every desktop to set picture to (item 1 of argv)",
-            "-e", "end run",
-            imagePath,
-        })
+        foreach (var argument in new[] { "-l", "JavaScript", "-e", FitScript, imagePath })
         {
             start.ArgumentList.Add(argument);
         }
