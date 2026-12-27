@@ -14,5 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <!-- The public half of the key releases are signed with. Without it a build only announces updates. -->
+    <EmbeddedResource Include="..\..\packaging\update-key.pub.pem" LogicalName="update-key.pem" Condition="Exists('..\..\packaging\update-key.pub.pem')" />
   </ItemGroup>
 </Project>
