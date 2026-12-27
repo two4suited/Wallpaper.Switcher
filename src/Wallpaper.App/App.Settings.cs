@@ -105,13 +105,18 @@ public sealed partial class App
             var resize = before.FillScreen != after.FillScreen;
             _ = RunAsync(async s =>
             {
-                // First, so it isn't lost if fetching a new picture fails.
-                if (resize)
+                // First, so it isn't lost if fetching a new picture fails; and a failure here doesn't stop the fetch.
+                try
                 {
-                    await s.ReapplyAsync();
+                    if (resize)
+                    {
+                        await s.ReapplyAsync();
+                    }
                 }
-
-                await (newFolder ? s.NextAsync() : s.RefreshAsync());
+                finally
+                {
+                    await (newFolder ? s.NextAsync() : s.RefreshAsync());
+                }
             });
 
             if (startAtLogin == true)

@@ -153,6 +153,9 @@ public sealed class WallpaperServiceTests : IDisposable
 
         Assert.True(_setter.Filled);
         Assert.Equal(_setter.Applied[0], _setter.Applied[1]);
+
+        await service.NextAsync();
+        Assert.True(_setter.Filled);
     }
 
     [Fact]
