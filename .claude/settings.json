@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "sheridan": {
+      "source": { "source": "github", "repo": "two4suited/Sheridan.Skills" }
+    }
+  },
+  "enabledPlugins": {
+    "sheridan-workflow@sheridan": true
+  }
+}
