@@ -41,15 +41,18 @@ public sealed partial class WallpaperService
     private Cleanup Find(int? olderThanDays, bool favorites)
     {
         var current = State.FileName;
-        var limit = olderThanDays is { } days ? _time.GetUtcNow().UtcDateTime.AddDays(-days) : DateTime.MaxValue;
+        // A huge number typed into the file means "never", not an impossible date.
+        var limit = olderThanDays is { } days ? _time.GetUtcNow().UtcDateTime.AddDays(-Math.Clamp(days, 0, 36_500)) : DateTime.MaxValue;
+        var photoFolder = PhotoFolder();
         var files = new List<FileInfo>();
-        if (Directory.Exists(_cacheFolder))
+        // With the state unreadable there is no telling which download is on screen, so none of them go.
+        if (current is not null && Directory.Exists(_cacheFolder) && !Same(_cacheFolder, photoFolder))
         {
             files.AddRange(new DirectoryInfo(_cacheFolder).GetFiles().Where(f => f.Name != current && f.LastWriteTimeUtc < limit));
         }
 
         // Only files this app saved: the folder is in the user's Pictures and may hold their own.
-        if (favorites && Directory.Exists(_favoritesFolder))
+        if (favorites && Directory.Exists(_favoritesFolder) && !Same(_favoritesFolder, photoFolder))
         {
             files.AddRange(new DirectoryInfo(_favoritesFolder).GetFiles().Where(f => SavedName().IsMatch(f.Name) && f.LastWriteTimeUtc < limit));
         }
@@ -77,6 +80,11 @@ public sealed partial class WallpaperService
             }
 
             var current = State.FileName;
+            if (current is null || Same(_cacheFolder, PhotoFolder()))
+            {
+                return;
+            }
+
             foreach (var file in new DirectoryInfo(_cacheFolder).GetFiles().Where(f => f.Name != current)
                 .OrderByDescending(f => f.LastWriteTimeUtc).Skip(CacheLength - 1))
             {
@@ -88,6 +96,23 @@ public sealed partial class WallpaperService
             // Tidying can wait; a broken settings file is reported elsewhere.
         }
     }
+
+    // The folder the user takes photos from is theirs, even if it is one of the app's own.
+    private string PhotoFolder()
+    {
+        try
+        {
+            return Wallpaper.Core.Sources.FolderSource.FullPath(Settings.Load(SettingsPath).PhotoFolder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return "";
+        }
+    }
+
+    private static bool Same(string folder, string other) =>
+        other.Length > 0 && Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))
+            .Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(other)), StringComparison.OrdinalIgnoreCase);
 
     private static bool TryDelete(string path)
     {

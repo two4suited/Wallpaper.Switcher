@@ -28,13 +28,9 @@ internal sealed class SettingsWindow : Window
     private readonly TextBox _folder = new() { PlaceholderText = "Pictures/Wallpaper.Switcher Photos" };
     private readonly CheckBox _autoUpdate = new() { Content = "Update automatically" };
     private readonly CheckBox _startAtLogin = new() { Content = "Start at login" };
-    private static readonly int[] CleanupChoices = [7, 30, 0];
-
-    private readonly ComboBox _cleanup = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        ItemsSource = new[] { "Delete after 7 days", "Delete after 30 days", "Keep them" },
-    };
+    private readonly List<int> _cleanupChoices = [7, 30, 0];
+    private readonly ComboBox _cleanup = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly WrapPanel _deleteRow = new() { Orientation = Orientation.Horizontal };
 
     private readonly CheckBox _favorites = new() { Content = "Delete saved favorites too" };
     private readonly TextBlock _cleaned = new() { TextWrapping = TextWrapping.Wrap };
@@ -58,7 +54,15 @@ internal sealed class SettingsWindow : Window
         _autoUpdate.IsVisible = view.CanUpdate;
         _startAtLogin.IsChecked = view.StartAtLogin;
         _message.Text = view.Notice;
-        _cleanup.SelectedIndex = Math.Max(0, Array.IndexOf(CleanupChoices, settings.CleanupDays));
+        // A number typed into the file gets its own entry, so it is shown as it is.
+        var days = Math.Max(0, settings.CleanupDays);
+        if (!_cleanupChoices.Contains(days))
+        {
+            _cleanupChoices.Add(days);
+        }
+
+        _cleanup.ItemsSource = _cleanupChoices.Select(d => d == 0 ? "Keep them" : $"Delete after {d} days").ToList();
+        _cleanup.SelectedIndex = _cleanupChoices.IndexOf(days);
 
         var showKey = new CheckBox { Content = "Show" };
         showKey.IsCheckedChanged += (_, _) => _npsKey.PasswordChar = showKey.IsChecked == true ? '\0' : '\u2022';
@@ -85,10 +89,7 @@ internal sealed class SettingsWindow : Window
                 NpsApiKey = _npsKey.Text ?? "",
                 PhotoFolder = _folder.Text ?? "",
                 AutoUpdate = _autoUpdate.IsChecked == true,
-                // A number typed into the file by hand stays unless the choice is changed.
-                CleanupDays = _cleanup.SelectedIndex == Math.Max(0, Array.IndexOf(CleanupChoices, settings.CleanupDays))
-                    ? settings.CleanupDays
-                    : CleanupChoices[_cleanup.SelectedIndex],
+                CleanupDays = _cleanupChoices[_cleanup.SelectedIndex],
             };
             apply.IsEnabled = false;
             _message.Text = await save(edited, _startAtLogin.IsChecked == true);
@@ -99,12 +100,11 @@ internal sealed class SettingsWindow : Window
             }
         };
 
-        var deleteRow = new WrapPanel { Orientation = Orientation.Horizontal };
-        foreach (var (label, days) in new (string, int?)[] { ("All but current", null), ("Older than 7 days", 7), ("Older than 30 days", 30) })
+        foreach (var (label, age) in new (string, int?)[] { ("All but current", null), ("Older than 7 days", 7), ("Older than 30 days", 30) })
         {
             var button = new Button { Content = label, Margin = new Thickness(0, 0, 8, 4) };
-            button.Click += async (_, _) => await CleanUpAsync(pictures, days);
-            deleteRow.Children.Add(button);
+            button.Click += async (_, _) => await CleanUpAsync(pictures, age);
+            _deleteRow.Children.Add(button);
         }
 
         var openFavorites = new Button { Content = "Open favorites folder" };
@@ -129,7 +129,7 @@ internal sealed class SettingsWindow : Window
                 Label("Photo folder"), Beside(_folder, browse),
                 _startAtLogin, _autoUpdate,
                 Label("Downloaded pictures"), _cleanup,
-                Label("Delete now"), deleteRow, _favorites, _cleaned, openFavorites,
+                Label("Delete now"), _deleteRow, _favorites, _cleaned, openFavorites,
                 _message, buttons,
             },
         };
@@ -137,9 +137,13 @@ internal sealed class SettingsWindow : Window
 
     private async Task CleanUpAsync(PictureActions pictures, int? days)
     {
+        // Read once, so the question matches what was listed, and one request at a time.
+        var withFavorites = _favorites.IsChecked == true;
+        _deleteRow.IsEnabled = _favorites.IsEnabled = false;
+        _cleaned.Text = "Looking...";
         try
         {
-            var found = await pictures.Find(days, _favorites.IsChecked == true);
+            var found = await pictures.Find(days, withFavorites);
             if (found.Files.Count == 0)
             {
                 _cleaned.Text = "There is nothing to delete.";
@@ -147,7 +151,8 @@ internal sealed class SettingsWindow : Window
             }
 
             var what = $"{found.Files.Count} picture{(found.Files.Count == 1 ? "" : "s")} ({found.Bytes / 1_000_000.0:0.#} MB)";
-            var favorites = _favorites.IsChecked == true ? ", including favorites" : "";
+            var favorites = withFavorites ? ", including favorites" : "";
+            _cleaned.Text = "";
             if (await ConfirmAsync($"Delete {what}{favorites}? This can't be undone."))
             {
                 var deleted = await pictures.Delete(found);
@@ -158,6 +163,10 @@ internal sealed class SettingsWindow : Window
         {
             System.Diagnostics.Trace.TraceError(e.ToString());
             _cleaned.Text = "Couldn't delete the pictures.";
+        }
+        finally
+        {
+            _deleteRow.IsEnabled = _favorites.IsEnabled = true;
         }
     }
 

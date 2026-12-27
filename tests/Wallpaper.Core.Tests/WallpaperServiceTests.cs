@@ -108,12 +108,14 @@ public sealed class WallpaperServiceTests : IDisposable
         var service = Create();
         await service.SelectSourceAsync("pool");
         var old = _setter.Applied[^1];
+        _clock.Now = _clock.Now.AddDays(1);
+        await service.RefreshAsync();
         _clock.Now = _clock.Now.AddDays(8);
 
         await service.RefreshAsync();
 
         Assert.False(File.Exists(old));
-        Assert.Equal([_setter.Applied[^1]], Directory.GetFiles(Path.Combine(_root, "images")));
+        Assert.Equal(_setter.Applied.TakeLast(2).Order(), Directory.GetFiles(Path.Combine(_root, "images")).Order());
     }
 
     [Fact]
@@ -354,5 +356,54 @@ public sealed class WallpaperServiceTests : IDisposable
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task Nothing_downloaded_is_deleted_when_the_state_cannot_be_read()
+    {
+        var service = Create();
+        await service.SelectSourceAsync("pool");
+        File.WriteAllText(Path.Combine(_root, "state.json"), "{");
+
+        Assert.Empty((await service.FindCleanupAsync(null)).Files);
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(-5)]
+    public async Task An_odd_number_of_days_keeps_pictures_and_still_changes_wallpaper(int days)
+    {
+        var service = Create();
+        new Settings { Source = "pool", CleanupDays = days }.Save(service.SettingsPath);
+        await service.RefreshAsync();
+        _clock.Now = _clock.Now.AddDays(40);
+
+        await service.RefreshAsync();
+
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(_root, "images")).Length);
+    }
+
+    [Fact]
+    public async Task A_picture_long_on_screen_is_not_deleted_as_soon_as_it_is_replaced()
+    {
+        var service = Create();
+        await service.SelectSourceAsync("pool");
+        var first = _setter.Applied[^1];
+        _clock.Now = _clock.Now.AddDays(8);
+
+        await service.NextAsync();
+
+        Assert.True(File.Exists(first));
+    }
+
+    [Fact]
+    public async Task A_folder_used_for_photos_is_left_alone()
+    {
+        var service = Create();
+        await service.SelectSourceAsync("pool");
+        var favorite = service.SaveFavorite()!;
+        await service.UpdateSettingsAsync(s => s with { PhotoFolder = Path.GetDirectoryName(favorite)! });
+
+        Assert.DoesNotContain(favorite, (await service.FindCleanupAsync(null, favorites: true)).Files);
     }
 }

@@ -342,7 +342,12 @@ public sealed partial class WallpaperService
         var key = Key(source, photo);
         var name = Path.GetFileName(path);
 
-        // Age counts from when a picture was last shown, not when its file was first made.
+        // Age counts from when a picture was last on screen, so mark the outgoing one as well as the new one.
+        if (State.FileName is { } outgoing && File.Exists(Path.Combine(_cacheFolder, outgoing)))
+        {
+            File.SetLastWriteTimeUtc(Path.Combine(_cacheFolder, outgoing), _time.GetUtcNow().UtcDateTime);
+        }
+
         File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
 
         await _setter.SetAsync(path, cancellationToken);
