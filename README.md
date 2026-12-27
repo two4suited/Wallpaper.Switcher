@@ -25,7 +25,7 @@ Needs the .NET 11 SDK.
 dotnet run --project src/Wallpaper.App
 ```
 
-The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Sources**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
+The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
 
 The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep.
 
@@ -69,7 +69,7 @@ Turn it off before deleting the app.
 | NASA picture of the day | None. Reads NASA's Astronomy Picture of the Day feed. |
 | My photo folder | Put JPG or PNG files in `Pictures/Wallpaper.Switcher Photos`, or choose a folder in Settings |
 
-You can tick more than one source, in the menu or in Settings. They take turns, one picture a day, **Next wallpaper** moves to the next one, and one that isn't working is skipped. A daily source shows its newest picture you haven't seen when its turn comes.
+You can tick more than one source in Settings. They take turns, one picture a day, **Next wallpaper** moves to the next one, and one that isn't working is skipped. A daily source shows its newest picture you haven't seen when its turn comes.
 
 **Settings...** in the menu sets the sources, the picture size, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
 

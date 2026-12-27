@@ -96,7 +96,6 @@ public sealed partial class App
             _shownSettings = edited;
 
             // Act on what was saved first, so a failure to change start at login can't skip it.
-            MarkSource();
             if (before.AutoUpdate != after.AutoUpdate)
             {
                 ApplyAutoUpdate(after.AutoUpdate);
