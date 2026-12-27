@@ -17,8 +17,6 @@ public sealed record Settings
 
     public string NpsApiKey { get; init; } = "";
 
-    public string NasaApiKey { get; init; } = "";
-
     public string PhotoFolder { get; init; } = "";
 
     /// <summary>Reads the file, or returns defaults if there is none. A broken file throws so it is never overwritten.</summary>
@@ -28,6 +26,9 @@ public sealed record Settings
     public void Save(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, Options));
+        // Replace the file in one step, so a crash can't leave the keys half written.
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(this, Options));
+        File.Move(temporary, path, overwrite: true);
     }
 }

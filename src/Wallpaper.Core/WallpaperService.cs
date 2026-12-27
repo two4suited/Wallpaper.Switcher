@@ -138,10 +138,22 @@ public sealed class WallpaperService
 
     private static string Key(IPhotoSource source, Photo photo) => $"{source.Id}:{photo.Id}";
 
+    // A local file replaced under the same name needs a new copy, and a new path for the OS to notice.
+    private static string Version(Photo photo)
+    {
+        if (!photo.ImageUrl.IsFile)
+        {
+            return "";
+        }
+
+        var file = new FileInfo(photo.ImageUrl.LocalPath);
+        return file.Exists ? $"|{file.LastWriteTimeUtc.Ticks}|{file.Length}" : "";
+    }
+
     private async Task ApplyAsync(IPhotoSource source, Photo photo, string? newestSeen, CancellationToken cancellationToken)
     {
         var key = Key(source, photo);
-        var stem = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16];
+        var stem = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key + Version(photo))))[..16];
         var extension = photo.ImageUrl.AbsolutePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? ".png" : ".jpg";
         var name = $"{source.Id}-{stem}{extension}";
         var path = Path.Combine(_cacheFolder, name);

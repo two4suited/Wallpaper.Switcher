@@ -13,7 +13,7 @@ internal static partial class Json
         {
             if (!response.IsSuccessStatusCode)
             {
-                throw new SourceException($"{name} answered {(int)response.StatusCode}.");
+                throw SourceException.Answered(name, response.StatusCode);
             }
 
             return JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));

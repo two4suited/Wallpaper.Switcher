@@ -1,42 +1,55 @@
 using System.Globalization;
-using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace Wallpaper.Core.Sources;
 
-/// <summary>Recent Astronomy Pictures of the Day that carry no copyright notice.</summary>
-public sealed class NasaSource(HttpClient http, TimeProvider? time = null) : IPhotoSource
+/// <summary>NASA's Astronomy Picture of the Day, read from its public feed.</summary>
+public sealed class NasaSource(HttpClient http) : IPhotoSource
 {
+    private const string Feed = "https://science.nasa.gov/feed/apod-basic/";
+    private static readonly XNamespace Apod = "https://science.nasa.gov/apod/";
+
     public string Id => "nasa";
 
     public string Name => "NASA picture of the day";
 
+    public bool PublishesDaily => true;
+
     public async Task<IReadOnlyList<Photo>> GetPhotosAsync(Settings settings, CancellationToken cancellationToken = default)
     {
-        var key = string.IsNullOrWhiteSpace(settings.NasaApiKey) ? "DEMO_KEY" : settings.NasaApiKey.Trim();
-        var start = (time ?? TimeProvider.System).GetUtcNow().AddDays(-90).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var url = $"https://api.nasa.gov/planetary/apod?start_date={start}&api_key={Uri.EscapeDataString(key)}";
+        using var response = await http.GetAsync(Feed, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw SourceException.Answered(Name, response.StatusCode);
+        }
 
-        using var document = await Json.GetAsync(http, new HttpRequestMessage(HttpMethod.Get, url), Name, cancellationToken);
-        return Parse(document.RootElement);
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+        return Parse(XDocument.Load(reader));
     }
 
-    private static IReadOnlyList<Photo> Parse(JsonElement root)
+    private static IReadOnlyList<Photo> Parse(XDocument feed)
     {
         var photos = new List<Photo>();
-        foreach (var entry in Json.Items(root))
+        foreach (var item in feed.Descendants("item"))
         {
-            var date = Json.Text(entry, "date");
-            var address = Json.Https(Json.Text(entry, "hdurl"), "nasa.gov") ?? Json.Https(Json.Text(entry, "url"), "nasa.gov");
+            // Videos and other media have no picture address.
+            var address = Json.Https((string?)item.Element(Apod + "hdurl") ?? "", "nasa.gov");
             var extension = Path.GetExtension(address?.AbsolutePath ?? "").ToLowerInvariant();
-            if (Json.Text(entry, "media_type") != "image" || Json.Text(entry, "copyright").Length > 0 ||
-                address is null || extension is not (".jpg" or ".jpeg" or ".png"))
+            if (address is null || extension is not (".jpg" or ".jpeg" or ".png") ||
+                !DateTimeOffset.TryParse((string?)item.Element("pubDate"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var published))
             {
                 continue;
             }
 
-            photos.Add(new Photo(date, Json.Text(entry, "title"), "NASA", address));
+            // Many pictures belong to people outside NASA, so show the credit the feed gives.
+            var credit = Json.PlainText((string?)item.Element(Apod + "credit") ?? "");
+            photos.Add(new Photo(published.UtcDateTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
+                Json.PlainText((string?)item.Element("title") ?? ""), credit, address,
+                Json.Https((string?)item.Element("link") ?? "", "nasa.gov")));
         }
 
-        return photos;
+        return photos.OrderByDescending(p => p.Id, StringComparer.Ordinal).ToList();
     }
 }

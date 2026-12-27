@@ -117,4 +117,44 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.Equal(14, Directory.GetFiles(Path.Combine(_root, "images")).Length);
         Assert.True(File.Exists(_setter.Applied[^1]));
     }
+
+    private WallpaperService Create(Func<HttpRequestMessage, HttpResponseMessage> respond, IPhotoSource source) =>
+        new(new HttpClient(new FakeHandler(respond)), _setter, [source], _root, Path.Combine(_root, "favorites"), _clock);
+
+    [Fact]
+    public async Task A_download_that_is_not_an_image_changes_nothing_and_is_retried()
+    {
+        var broken = Create(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("<html>") }, _pool);
+        await Assert.ThrowsAsync<SourceException>(() => broken.RefreshAsync());
+        Assert.Empty(_setter.Applied);
+        Assert.Null(broken.State.PhotoId);
+
+        await Create().SelectSourceAsync("pool");
+
+        Assert.Single(_setter.Applied);
+    }
+
+    [Fact]
+    public async Task An_empty_source_is_reported()
+    {
+        _pool.Photos = [];
+
+        await Assert.ThrowsAsync<SourceException>(() => Create(_ => FakeHandler.Image(), _pool).RefreshAsync());
+    }
+
+    [Fact]
+    public async Task A_replaced_local_photo_is_copied_again()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "mine")).FullName;
+        var file = Path.Combine(folder, "a.jpg");
+        File.WriteAllBytes(file, [1]);
+        var service = Create(_ => FakeHandler.Image(), new Wallpaper.Core.Sources.FolderSource(folder));
+        await service.NextAsync();
+
+        File.WriteAllBytes(file, [2, 3]);
+        await service.NextAsync();
+
+        Assert.NotEqual(_setter.Applied[0], _setter.Applied[1]);
+        Assert.Equal([2, 3], File.ReadAllBytes(_setter.Applied[1]));
+    }
 }
