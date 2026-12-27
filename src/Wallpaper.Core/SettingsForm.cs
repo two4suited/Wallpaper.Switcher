@@ -13,7 +13,12 @@ public static class SettingsForm
             return "Choose a photo folder that exists, or leave it empty.";
         }
 
-        return settings.Source == "nps" && string.IsNullOrWhiteSpace(settings.NpsApiKey)
+        if (settings.SourceIds.Count == 0)
+        {
+            return "Choose at least one photo source.";
+        }
+
+        return settings.SourceIds.Contains("nps", StringComparer.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(settings.NpsApiKey)
             ? "The National Park Service needs a key."
             : null;
     }

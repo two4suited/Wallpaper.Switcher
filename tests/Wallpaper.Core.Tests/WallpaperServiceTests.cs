@@ -20,7 +20,7 @@ public sealed class WallpaperServiceTests : IDisposable
     {
         var service = Create();
         var shown = new List<string>();
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         shown.Add(service.State.PhotoId!);
 
         await service.RefreshAsync();
@@ -62,7 +62,7 @@ public sealed class WallpaperServiceTests : IDisposable
     [Fact]
     public async Task The_chosen_source_is_remembered()
     {
-        await Create().SelectSourceAsync("pool");
+        await UsePool(Create());
 
         Assert.Equal("pool", Settings.Load(Create().SettingsPath).Source);
     }
@@ -86,7 +86,7 @@ public sealed class WallpaperServiceTests : IDisposable
         var service = Create();
         File.WriteAllText(service.SettingsPath, "{ nope");
 
-        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => service.SelectSourceAsync("pool"));
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => service.ToggleSourceAsync("pool"));
 
         Assert.Equal("{ nope", File.ReadAllText(service.SettingsPath));
     }
@@ -106,7 +106,7 @@ public sealed class WallpaperServiceTests : IDisposable
     public async Task Pictures_not_shown_for_a_week_are_deleted_by_default()
     {
         var service = Create();
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         var old = _setter.Applied[^1];
         _clock.Now = _clock.Now.AddDays(1);
         await service.RefreshAsync();
@@ -122,7 +122,7 @@ public sealed class WallpaperServiceTests : IDisposable
     public async Task Cleaning_up_spares_the_wallpaper_favorites_and_other_files()
     {
         var service = Create();
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         var favorite = service.SaveFavorite()!;
         var own = Path.Combine(_root, "favorites", "mine.jpg");
         File.WriteAllText(own, "x");
@@ -145,7 +145,7 @@ public sealed class WallpaperServiceTests : IDisposable
         await service.ReapplyAsync();
         Assert.Empty(_setter.Applied);
 
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         Assert.False(_setter.Filled);
 
         await service.UpdateSettingsAsync(s => s with { FillScreen = true });
@@ -156,6 +156,67 @@ public sealed class WallpaperServiceTests : IDisposable
 
         await service.NextAsync();
         Assert.True(_setter.Filled);
+    }
+
+    private static async Task UsePool(WallpaperService service)
+    {
+        new Settings { Source = "pool" }.Save(service.SettingsPath);
+        await service.RefreshAsync();
+    }
+
+    [Fact]
+    public async Task Several_sources_take_turns_one_a_day()
+    {
+        var service = Create();
+        new Settings { Source = "daily,pool" }.Save(service.SettingsPath);
+        await service.RefreshAsync();
+        Assert.Equal("20261226", service.State.PhotoId);
+
+        await service.RefreshAsync();
+        Assert.Single(_setter.Applied);
+
+        _clock.Now = _clock.Now.AddDays(1);
+        await service.RefreshAsync();
+        Assert.Equal("pool", service.State.SourceId);
+
+        await service.NextAsync();
+        Assert.Equal("20261225", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_source_that_fails_is_skipped()
+    {
+        var service = Create();
+        _daily.Photos = [];
+        new Settings { Source = "daily,pool" }.Save(service.SettingsPath);
+
+        await service.RefreshAsync();
+        await service.NextAsync();
+
+        Assert.Equal("pool", service.State.SourceId);
+        Assert.Equal(2, _setter.Applied.Count);
+
+        _pool.Photos = [];
+        await Assert.ThrowsAsync<SourceException>(() => service.NextAsync());
+    }
+
+    [Fact]
+    public async Task Sources_are_added_and_removed_but_never_all()
+    {
+        var service = Create();
+        new Settings { Source = "daily" }.Save(service.SettingsPath);
+        await service.RefreshAsync();
+
+        await service.ToggleSourceAsync("pool");
+        Assert.Equal("daily,pool", Settings.Load(service.SettingsPath).Source);
+        Assert.Equal("pool", service.State.SourceId);
+
+        await service.ToggleSourceAsync("pool");
+        Assert.Equal("daily", Settings.Load(service.SettingsPath).Source);
+        Assert.Equal("daily", service.State.SourceId);
+
+        await service.ToggleSourceAsync("daily");
+        Assert.Equal("daily", Settings.Load(service.SettingsPath).Source);
     }
 
     [Fact]
@@ -182,7 +243,7 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.Empty(_setter.Applied);
         Assert.Null(broken.State.PhotoId);
 
-        await Create().SelectSourceAsync("pool");
+        await UsePool(Create());
 
         Assert.Single(_setter.Applied);
     }
@@ -382,7 +443,7 @@ public sealed class WallpaperServiceTests : IDisposable
     public async Task Nothing_downloaded_is_deleted_when_the_state_cannot_be_read()
     {
         var service = Create();
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         File.WriteAllText(Path.Combine(_root, "state.json"), "{");
 
         Assert.Empty((await service.FindCleanupAsync(null)).Files);
@@ -407,7 +468,7 @@ public sealed class WallpaperServiceTests : IDisposable
     public async Task A_picture_long_on_screen_is_not_deleted_as_soon_as_it_is_replaced()
     {
         var service = Create();
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         var first = _setter.Applied[^1];
         _clock.Now = _clock.Now.AddDays(8);
 
@@ -420,7 +481,7 @@ public sealed class WallpaperServiceTests : IDisposable
     public async Task A_folder_used_for_photos_is_left_alone()
     {
         var service = Create();
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         var favorite = service.SaveFavorite()!;
         await service.UpdateSettingsAsync(s => s with { PhotoFolder = Path.GetDirectoryName(favorite)! });
 
@@ -442,7 +503,7 @@ public sealed class WallpaperServiceTests : IDisposable
     public async Task Nothing_listed_is_deleted_if_the_state_is_lost_before_confirming()
     {
         var service = Create();
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         await service.NextAsync();
         var found = await service.FindCleanupAsync(null);
         File.WriteAllText(Path.Combine(_root, "state.json"), "{");
@@ -454,7 +515,7 @@ public sealed class WallpaperServiceTests : IDisposable
     public async Task Unreadable_settings_stop_a_cleanup()
     {
         var service = Create();
-        await service.SelectSourceAsync("pool");
+        await UsePool(service);
         File.WriteAllText(service.SettingsPath, "{ nope");
 
         await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => service.FindCleanupAsync(null, favorites: true));

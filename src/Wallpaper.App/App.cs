@@ -96,14 +96,14 @@ public sealed partial class App : Application
             {
                 if (!AskForMissingKey(source.Id))
                 {
-                    await ChangeAsync("Source " + source.Id, s => s.SelectSourceAsync(source.Id));
+                    await ChangeAsync("Source " + source.Id, s => s.ToggleSourceAsync(source.Id));
                 }
             };
             _sourceItems.Add(source.Id, item);
             sources.Items.Add(item);
         }
 
-        var sourceMenu = new NativeMenuItem { Header = "Source", Menu = sources };
+        var sourceMenu = new NativeMenuItem { Header = "Sources", Menu = sources };
         var settings = new NativeMenuItem { Header = "Settings..." };
         settings.Click += (_, _) => OpenSettings();
         MarkSource();
@@ -134,7 +134,9 @@ public sealed partial class App : Application
         try
         {
             var settings = Settings.Load(_service!.SettingsPath);
-            if ((source ?? settings.Source) != "nps" || !string.IsNullOrWhiteSpace(settings.NpsApiKey))
+            // Ask when it is being added, or is all there is; among others it is simply skipped.
+            var concerns = source is null ? settings.SourceIds is ["nps"] : source == "nps" && !settings.SourceIds.Contains("nps");
+            if (!concerns || !string.IsNullOrWhiteSpace(settings.NpsApiKey))
             {
                 return false;
             }
@@ -208,10 +210,10 @@ public sealed partial class App : Application
     {
         try
         {
-            var selected = Settings.Load(_service!.SettingsPath).Source;
+            var selected = Settings.Load(_service!.SettingsPath).SourceIds;
             foreach (var source in _service.Sources)
             {
-                var mark = source.Id.Equals(selected, StringComparison.OrdinalIgnoreCase) ? "\u2713 " : "";
+                var mark = selected.Contains(source.Id, StringComparer.OrdinalIgnoreCase) ? "\u2713 " : "";
                 _sourceItems[source.Id].Header = mark + source.Name;
             }
         }

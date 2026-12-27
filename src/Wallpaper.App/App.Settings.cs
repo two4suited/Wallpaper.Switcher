@@ -38,7 +38,9 @@ public sealed partial class App
                 }
 
                 _shownSettings = shown;
-                var view = new SettingsView(shown with { Source = source ?? shown.Source }, [.. _service!.Sources.Select(s => (s.Id, s.Name))],
+                var view = new SettingsView(
+                    source is null || shown.SourceIds.Contains(source) ? shown : shown with { Source = $"{shown.Source},{source}" },
+                    [.. _service!.Sources.Select(s => (s.Id, s.Name))],
                     _startup.IsEnabled, _updates!.CanInstall, why ?? notice);
                 var startedAtLogin = view.StartAtLogin;
                 _settingsWindow = new SettingsWindow(view, (edited, startAtLogin) =>
@@ -101,7 +103,7 @@ public sealed partial class App
             }
 
             // Show the result without making the window wait for a download.
-            var newFolder = after.Source == "folder" && before.PhotoFolder != after.PhotoFolder;
+            var newFolder = after.SourceIds is ["folder"] && before.PhotoFolder != after.PhotoFolder;
             var resize = before.FillScreen != after.FillScreen;
             _ = RunAsync(async s =>
             {
