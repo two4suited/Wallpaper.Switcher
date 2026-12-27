@@ -88,7 +88,9 @@ public sealed partial class App
 
         _updating = true;
         _turnedOff = false;
-        _update.IsEnabled = false;
+
+        // The item stays enabled throughout: macOS doesn't re-enable one in a menu that is already open.
+        // Clicks meanwhile are ignored above, and the label says what is going on.
         try
         {
             await action();
@@ -112,7 +114,6 @@ public sealed partial class App
             }
 
             _updating = false;
-            _update.IsEnabled = true;
             MarkUpdate();
         }
     }
@@ -122,6 +123,11 @@ public sealed partial class App
         var updater = _updates!.Updater;
 
         // Verifying hashes a large file, so keep it off the UI thread.
+        if (asked)
+        {
+            _update.Header = "Checking for updates...";
+        }
+
         _stagedVersion = await Task.Run(() => updater.Staged()?.Version);
         try
         {
