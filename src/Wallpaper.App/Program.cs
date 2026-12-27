@@ -32,6 +32,8 @@ internal static class Program
             return;
         }
 
+        StartLog();
+
         // A downloaded update is put in place before anything else starts.
         if (UpdateAtStartup())
         {
@@ -43,6 +45,27 @@ internal static class Program
             .With(new MacOSPlatformOptions { ShowInDock = false })
             .LogToTrace()
             .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+    }
+
+    // A menu bar app has no console, so problems are written to a small file beside the settings.
+    private static void StartLog()
+    {
+        try
+        {
+            var path = Path.Combine(DataFolder, "log.txt");
+            if (new FileInfo(path) is { Exists: true, Length: > 1024 * 1024 })
+            {
+                File.Move(path, path + ".old", overwrite: true);
+            }
+
+            var file = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite));
+            Trace.Listeners.Add(new QuietTraceListener(file) { TraceOutputOptions = TraceOptions.DateTime });
+            Trace.AutoFlush = true;
+            Trace.TraceInformation("Started version " + AppVersion.Of(typeof(Program).Assembly));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     // True when this copy was replaced and should exit.

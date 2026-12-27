@@ -64,7 +64,13 @@ public sealed partial class App : Application
     private TrayIcon CreateTrayIcon(IClassicDesktopStyleApplicationLifetime desktop)
     {
         var next = new NativeMenuItem { Header = "Next wallpaper" };
-        next.Click += async (_, _) => await RunAsync(s => s.NextAsync());
+        next.Click += async (_, _) =>
+        {
+            if (!AskForMissingKey(null))
+            {
+                await ChangeAsync("Next wallpaper", s => s.NextAsync());
+            }
+        };
 
         var favorite = new NativeMenuItem { Header = "Save to favorites" };
         favorite.Click += (_, _) => SaveFavorite();
@@ -75,13 +81,19 @@ public sealed partial class App : Application
         foreach (var source in _service!.Sources)
         {
             var item = new NativeMenuItem { Header = source.Name };
-            item.Click += async (_, _) => await RunAsync(s => s.SelectSourceAsync(source.Id));
+            item.Click += async (_, _) =>
+            {
+                if (!AskForMissingKey(source.Id))
+                {
+                    await ChangeAsync("Source " + source.Id, s => s.SelectSourceAsync(source.Id));
+                }
+            };
             _sourceItems.Add(source.Id, item);
             sources.Items.Add(item);
         }
 
         var sourceMenu = new NativeMenuItem { Header = "Source", Menu = sources };
-        var settings = new NativeMenuItem { Header = "Open settings file" };
+        var settings = new NativeMenuItem { Header = "Settings..." };
         settings.Click += (_, _) => OpenSettings();
         MarkSource();
 
@@ -103,6 +115,36 @@ public sealed partial class App : Application
         return new TrayIcon { Icon = new WindowIcon(icon), ToolTipText = "Wallpaper Switcher", Menu = menu };
     }
 
+    // The Park Service needs a key. Failing in a line of a closed menu looks like nothing happened, so ask for it.
+    private bool AskForMissingKey(string? source)
+    {
+        try
+        {
+            var settings = Settings.Load(_service!.SettingsPath);
+            if ((source ?? settings.Source) != "nps" || !string.IsNullOrWhiteSpace(settings.NpsApiKey))
+            {
+                return false;
+            }
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            return false;
+        }
+
+        Trace.TraceInformation("The National Park Service has no key; opening Settings");
+        OpenSettings("nps", "Enter a National Park Service key, or choose another source.");
+        return true;
+    }
+
+    // A change the user asked for can take a while, so say that it has been heard.
+    private Task ChangeAsync(string what, Func<WallpaperService, Task> action)
+    {
+        Trace.TraceInformation(what);
+        _status.Header = "Getting a new wallpaper...";
+        return RunAsync(action);
+    }
+
     private async Task RunAsync(Func<WallpaperService, Task> action)
     {
         try
@@ -111,6 +153,7 @@ public sealed partial class App : Application
             var state = _service!.State;
             if (state.PhotoId is not null)
             {
+                Trace.TraceInformation($"Showing {state.SourceId} {state.PhotoId}");
                 _status.Header = state.Title.Length > 0 ? state.Title : "Untitled photo";
                 _credit.Header = state.Credit;
                 _credit.IsVisible = state.Credit.Length > 0;
@@ -119,6 +162,7 @@ public sealed partial class App : Application
         }
         catch (SourceException e)
         {
+            Trace.TraceError(e.Message);
             _status.Header = e.Message;
         }
         catch (Exception e)
@@ -185,28 +229,6 @@ public sealed partial class App : Application
         {
             Trace.TraceError(e.ToString());
             _status.Header = "Couldn't read the start at login setting";
-        }
-    }
-
-    private void OpenSettings()
-    {
-        try
-        {
-            var path = _service!.SettingsPath;
-            if (!File.Exists(path))
-            {
-                new Settings().Save(path);
-            }
-
-            var start = OperatingSystem.IsWindows()
-                ? new ProcessStartInfo("notepad.exe") { ArgumentList = { path } }
-                : new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-t", path } };
-            Process.Start(start)?.Dispose();
-        }
-        catch (Exception e)
-        {
-            Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't open the settings file";
         }
     }
 

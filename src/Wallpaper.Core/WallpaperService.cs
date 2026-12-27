@@ -102,6 +102,35 @@ public sealed class WallpaperService
         await RefreshAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Changes the saved settings without overlapping a wallpaper change. A file that can't be read is kept as a
+    /// .bak copy and replaced.
+    /// </summary>
+    public async Task<(Settings Before, Settings After)> UpdateSettingsAsync(Func<Settings, Settings> change,
+        CancellationToken cancellationToken = default)
+    {
+        (Settings, Settings) result = default;
+        await Locked(() =>
+        {
+            Settings before;
+            try
+            {
+                before = Settings.Load(SettingsPath);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                File.Copy(SettingsPath, SettingsPath + ".bak", overwrite: true);
+                before = new Settings();
+            }
+
+            var after = change(before);
+            after.Save(SettingsPath);
+            result = (before, after);
+            return Task.CompletedTask;
+        }, cancellationToken);
+        return result;
+    }
+
     /// <summary>Copies the current image to the favorites folder and returns the new path, or null if there is none.</summary>
     public string? SaveFavorite()
     {
