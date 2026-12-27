@@ -11,7 +11,7 @@ using Wallpaper.Core.Startup;
 
 namespace Wallpaper.App;
 
-public sealed class App : Application
+public sealed partial class App : Application
 {
     private const string StartAtLoginText = "Start at login";
 
@@ -40,13 +40,22 @@ public sealed class App : Application
                 Program.DataFolder,
                 Path.Combine(pictures, "Wallpaper.Switcher Favorites"));
 
+            SetUpUpdates(http, desktop);
             TrayIcon.SetIcons(this, new TrayIcons { CreateTrayIcon(desktop) });
 
             // Checking often, not once a day, also covers waking from sleep and being offline.
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
-            _timer.Tick += async (_, _) => await RunAsync(s => s.RefreshAsync());
+            _timer.Tick += async (_, _) =>
+            {
+                await RunAsync(s => s.RefreshAsync());
+                await CheckForUpdateDailyAsync();
+            };
             _timer.Start();
-            Dispatcher.UIThread.Post(async () => await RunAsync(s => s.RefreshAsync()));
+            Dispatcher.UIThread.Post(async () =>
+            {
+                await RunAsync(s => s.RefreshAsync());
+                await CheckForUpdateDailyAsync();
+            });
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -85,7 +94,7 @@ public sealed class App : Application
         quit.Click += (_, _) => desktop.Shutdown();
 
         var menu = new NativeMenu();
-        foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), version, quit })
+        foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit })
         {
             menu.Items.Add(item);
         }
@@ -221,6 +230,11 @@ public sealed class App : Application
             return;
         }
 
+        Open(url);
+    }
+
+    private void Open(Uri url)
+    {
         try
         {
             Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })?.Dispose();

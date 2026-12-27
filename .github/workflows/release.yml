@@ -5,7 +5,7 @@ on:
     tags: ['v*']
   # Changes to packaging are built, but not released, before they merge.
   pull_request:
-    paths: ['.github/workflows/release.yml', 'packaging/**', '**/*.csproj', 'Directory.Build.props']
+    paths: ['.github/workflows/release.yml', 'src/Wallpaper.App/**', 'packaging/**', '**/*.csproj', 'Directory.Build.props']
 
 permissions:
   contents: read
@@ -67,6 +67,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: packaging
+          path: source
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -75,6 +79,8 @@ jobs:
         working-directory: artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           sha256sum *.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" *.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          ../source/packaging/sign.sh SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" *.zip SHA256SUMS SHA256SUMS.sig --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

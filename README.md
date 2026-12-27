@@ -11,7 +11,11 @@ Download the zip for your computer from the [latest release](https://github.com/
 
 Then choose **Start at login** from the menu if you want it. The menu also shows the version.
 
-To update, quit the app and replace it with the new download. macOS may ask again to let it control System Events; allow it, or the wallpaper can't change.
+### Updates
+
+The app checks for a new release once a day. With **Update automatically** ticked (the default), it downloads it in the background and installs it the next time it starts; **Restart to update** in the menu does it at once. Turn that off to download only when you choose from the menu. Settings and **Start at login** are kept.
+
+A download is installed only if it is signed with this project's key. If the app is somewhere it can't write to, the menu links to the release page instead. To update by hand, quit the app and replace it. macOS may ask again to let it control System Events; allow it, or the wallpaper can't change.
 
 ## Run from source
 
@@ -85,6 +89,12 @@ git push origin vYYYY.MM.DD
 ```
 
 Add `.2`, `.3` and so on for later releases on the same day. The [release workflow](.github/workflows/release.yml) builds the downloads and publishes the GitHub Release with them attached.
+
+Releases are signed. Once, the repository owner runs this to create the key, then commits the public key it writes:
+
+```bash
+./packaging/create-signing-key.sh
+```
 
 ## Test
 
