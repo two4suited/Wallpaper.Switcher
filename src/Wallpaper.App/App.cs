@@ -23,6 +23,7 @@ public sealed partial class App : Application
     private readonly IStartupRegistration _startup = StartupRegistrations.ForCurrentPlatform();
     private WallpaperService? _service;
     private DispatcherTimer? _timer;
+    private int _changes;
 
     // Windows draws the tray menu with Avalonia controls, which are blank without a theme.
     public override void Initialize() => Styles.Add(new FluentTheme());
@@ -49,12 +50,14 @@ public sealed partial class App : Application
             {
                 await RunAsync(s => s.RefreshAsync());
                 await CheckForUpdateDailyAsync();
+                await RestartIfUpdatedAsync(desktop);
             };
             _timer.Start();
             Dispatcher.UIThread.Post(async () =>
             {
                 await RunAsync(s => s.RefreshAsync());
                 await CheckForUpdateDailyAsync();
+                await RestartIfUpdatedAsync(desktop);
             });
         }
 
@@ -147,6 +150,7 @@ public sealed partial class App : Application
 
     private async Task RunAsync(Func<WallpaperService, Task> action)
     {
+        _changes++;
         try
         {
             await action(_service!);
@@ -170,6 +174,10 @@ public sealed partial class App : Application
             // A tray app has nowhere else to report this, and the next tick tries again.
             Trace.TraceError(e.ToString());
             _status.Header = "Couldn't update the wallpaper";
+        }
+        finally
+        {
+            _changes--;
         }
 
         MarkSource();
