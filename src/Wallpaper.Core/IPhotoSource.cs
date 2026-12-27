@@ -13,4 +13,7 @@ public interface IPhotoSource
     bool SkipsSmallPictures => true;
 
     Task<IReadOnlyList<Photo>> GetPhotosAsync(Settings settings, CancellationToken cancellationToken = default);
+
+    /// <summary>Fills in what is only worth looking up for the picture about to be shown.</summary>
+    Task<Photo> CompleteAsync(Photo photo, CancellationToken cancellationToken = default) => Task.FromResult(photo);
 }

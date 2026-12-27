@@ -30,4 +30,6 @@ Chosen option: "Several free sources the user picks from": Bing, Wikimedia Commo
 
 NASA is read from the Astronomy Picture of the Day feed at science.nasa.gov, because the api.nasa.gov service stopped answering. Many of its pictures belong to people outside NASA; the app shows the credit the feed gives.
 
+Later additions: Wikimedia Commons picture of the day, Earth photos from the space station in NASA's image library, and ESO's picture of the week.
+
 Unsplash and Pexels do not allow wallpaper apps, and Pixabay restricts using its images on their own. New Flickr keys need a paid account.

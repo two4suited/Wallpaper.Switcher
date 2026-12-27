@@ -7,6 +7,9 @@ public sealed class CommonsSource(HttpClient http) : IPhotoSource
 {
     private static readonly string[] Categories = ["mountains", "coasts", "islands", "volcanoes"];
 
+    internal const string ImageQuery = "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=3840" +
+        "&iiextmetadatafilter=Artist%7CLicenseShortName%7CImageDescription";
+
     public string Id => "commons";
 
     public string Name => "Wikimedia Commons";
@@ -19,14 +22,13 @@ public sealed class CommonsSource(HttpClient http) : IPhotoSource
             $"&generator=categorymembers&gcmtitle=Category:Featured_pictures_of_{category}&gcmtype=file&gcmlimit=50" +
             // Start at a random letter, so more of a category is reachable than its first 50 files.
             $"&gcmstartsortkeyprefix={(char)('A' + Random.Shared.Next(20))}" +
-            "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=3840" +
-            "&iiextmetadatafilter=Artist%7CLicenseShortName%7CImageDescription";
+            ImageQuery;
 
         using var document = await Json.GetAsync(http, new HttpRequestMessage(HttpMethod.Get, url), Name, cancellationToken);
         return Parse(document.RootElement);
     }
 
-    private static IReadOnlyList<Photo> Parse(JsonElement root)
+    internal static IReadOnlyList<Photo> Parse(JsonElement root)
     {
         var photos = new List<Photo>();
         foreach (var page in Json.Items(Json.Child(Json.Child(root, "query"), "pages")))
