@@ -15,7 +15,7 @@ Then choose **Start at login** from the menu if you want it. The menu also shows
 
 The app checks for a new release once a day. With **Update automatically** ticked (the default), it downloads it in the background, then installs it and restarts itself once nothing else is going on. **Restart to update** in the menu does it at once. Turn that off to download only when you choose from the menu. Settings and **Start at login** are kept.
 
-A download is installed only if it is signed with this project's key. If an update is cut off by a crash or power loss and the app is missing, rename the copy ending in `.update-old` back to its original name. If the app is somewhere it can't write to, the menu links to the release page instead. To update by hand, quit the app and replace it. macOS may ask again to let it control System Events; allow it, or the wallpaper can't change.
+A download is installed only if it is signed with this project's key. A new version that fails to stay running three times in a row is replaced by the previous one. If an update is cut off by a crash or power loss and the app is missing, rename the copy ending in `.update-old` back to its original name. If the app is somewhere it can't write to, the menu links to the release page instead. To update by hand, quit the app and replace it. macOS may ask again to let it control System Events; allow it, or the wallpaper can't change.
 
 ## Run from source
 

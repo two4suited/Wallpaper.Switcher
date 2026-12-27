@@ -5,7 +5,7 @@ namespace Wallpaper.Core.Updates;
 /// The installed copy is only moved aside once the new one is in place beside it and has started.
 /// </summary>
 public sealed class Installer(string target, string payloadName, string executableInPayload,
-    Action<string, string> extract, Func<string, string> readVersion)
+    Action<string, string> extract, Func<string, string> readVersion, Action<string, string>? exchange = null)
 {
     private string Staging => target + ".update-new";
 
@@ -43,7 +43,10 @@ public sealed class Installer(string target, string payloadName, string executab
         }
     }
 
-    public void Install(string archive, string version)
+    /// <param name="keepPrevious">
+    /// True when the installed version hasn't proved itself yet: the copy kept from before it is the better one.
+    /// </param>
+    public void Install(string archive, string version, bool keepPrevious = false)
     {
         try
         {
@@ -56,17 +59,17 @@ public sealed class Installer(string target, string payloadName, string executab
                 throw new SourceException("The downloaded app doesn't start.");
             }
 
-            Delete(Previous);
-            Move(target, Previous);
-            try
+            var keep = Previous;
+            if (keepPrevious && (File.Exists(Previous) || Directory.Exists(Previous)))
             {
-                Move(payload, target);
+                keep = Path.Combine(Staging, "replaced");
             }
-            catch
+            else
             {
-                Move(Previous, target);
-                throw;
+                Delete(Previous);
             }
+
+            Replace(payload, keep);
         }
         finally
         {
@@ -74,15 +77,60 @@ public sealed class Installer(string target, string payloadName, string executab
         }
     }
 
-    /// <summary>Removes what an earlier update left behind.</summary>
-    public void CleanUp()
-    {
-        TryDelete(Staging);
+    /// <summary>Removes what an interrupted update left behind.</summary>
+    public void CleanUp() => TryDelete(Staging);
 
+    /// <summary>Drops the copy kept from before the last update, once the new one has proved itself.</summary>
+    public void Confirm()
+    {
         // With nothing installed, the old copy is the only one left.
         if (File.Exists(target) || Directory.Exists(target))
         {
             TryDelete(Previous);
+        }
+    }
+
+    /// <summary>Puts the previous copy back. False if there is none, or it doesn't start.</summary>
+    public bool RollBack()
+    {
+        if (!File.Exists(Previous) && !Directory.Exists(Previous))
+        {
+            return false;
+        }
+
+        // Start the old copy first: that shows it works, and loads what starting a process needs. A single-file app
+        // reads its assemblies from its own path, so nothing new can be loaded once the files have been swapped.
+        var executable = Path.GetRelativePath(payloadName, executableInPayload);
+        if (readVersion(executable == "." ? Previous : Path.Combine(Previous, executable)).Length == 0)
+        {
+            return false;
+        }
+
+        Delete(Staging);
+        Replace(Previous, Staging);
+        TryDelete(Staging);
+        return true;
+    }
+
+    // Puts replacement at the target and leaves what was there at keep.
+    private void Replace(string replacement, string keep)
+    {
+        if (exchange is not null)
+        {
+            exchange(replacement, target);
+            Move(replacement, keep);
+            return;
+        }
+
+        Move(target, keep);
+        try
+        {
+            Move(replacement, target);
+        }
+        catch
+        {
+            Move(keep, target);
+            throw;
         }
     }
 

@@ -198,6 +198,15 @@ public sealed partial class App
         desktop.Shutdown();
     }
 
+    // Not while installing: quitting to start a new version says nothing about that version.
+    private void ConfirmThisVersion()
+    {
+        if (!_installing)
+        {
+            _updates!.Confirm();
+        }
+    }
+
     private void SetInstalling(bool installing)
     {
         _installing = installing;

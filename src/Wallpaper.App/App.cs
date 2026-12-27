@@ -48,6 +48,8 @@ public sealed partial class App : Application
                 Path.Combine(pictures, "Wallpaper.Switcher Favorites"));
 
             SetUpUpdates(http, desktop);
+            desktop.Exit += (_, _) => ConfirmThisVersion();
+            DispatcherTimer.RunOnce(ConfirmThisVersion, TimeSpan.FromMinutes(5));
             TrayIcon.SetIcons(this, new TrayIcons { CreateTrayIcon(desktop) });
 
             // Checking often, not once a day, also covers waking from sleep and being offline.
