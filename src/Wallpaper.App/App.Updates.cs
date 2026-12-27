@@ -122,12 +122,9 @@ public sealed partial class App
     {
         var updater = _updates!.Updater;
 
-        // Verifying hashes a large file, so keep it off the UI thread.
-        if (asked)
-        {
-            _update.Header = "Checking for updates...";
-        }
+        _update.Header = "Checking for updates...";
 
+        // Verifying hashes a large file, so keep it off the UI thread.
         _stagedVersion = await Task.Run(() => updater.Staged()?.Version);
         try
         {
