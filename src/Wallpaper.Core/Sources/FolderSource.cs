@@ -7,6 +7,9 @@ public sealed class FolderSource(string defaultFolder) : IPhotoSource
 
     public string Name => "My photo folder";
 
+    // These are the user's own choice, whatever their size.
+    public bool SkipsSmallPictures => false;
+
     public Task<IReadOnlyList<Photo>> GetPhotosAsync(Settings settings, CancellationToken cancellationToken = default)
     {
         var folder = Resolve(settings.PhotoFolder);

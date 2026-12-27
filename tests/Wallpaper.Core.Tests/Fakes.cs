@@ -40,7 +40,8 @@ internal sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> 
 {
     public static HttpResponseMessage Image()
     {
-        var content = new ByteArrayContent([1, 2, 3]);
+        // The start of a 3840x2160 PNG: enough for its size to be read.
+        var content = new ByteArrayContent([0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 15, 0, 0, 0, 8, 112]);
         content.Headers.ContentType = new("image/jpeg");
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
     }

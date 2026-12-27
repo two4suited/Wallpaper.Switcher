@@ -46,6 +46,13 @@ internal sealed class SettingsWindow : Window
         var showKey = new CheckBox { Content = "Show" };
         showKey.IsCheckedChanged += (_, _) => _npsKey.PasswordChar = showKey.IsChecked == true ? '\0' : '\u2022';
 
+        var getKey = new HyperlinkButton
+        {
+            Content = "Get a free key from nps.gov",
+            NavigateUri = new Uri("https://www.nps.gov/subjects/developer/get-started.htm"),
+            Padding = new Thickness(0),
+        };
+
         var browse = new Button { Content = "Choose..." };
         browse.Click += async (_, _) => await ChooseFolderAsync();
 
@@ -86,7 +93,7 @@ internal sealed class SettingsWindow : Window
             Children =
             {
                 Label("Photo source"), _source,
-                Label("National Park Service key"), Beside(_npsKey, showKey),
+                Label("National Park Service key"), Beside(_npsKey, showKey), getKey,
                 Label("Photo folder"), Beside(_folder, browse),
                 _startAtLogin, _autoUpdate, _message, buttons,
             },

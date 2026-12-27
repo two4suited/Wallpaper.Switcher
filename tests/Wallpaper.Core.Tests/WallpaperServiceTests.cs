@@ -157,4 +157,121 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.NotEqual(_setter.Applied[0], _setter.Applied[1]);
         Assert.Equal([2, 3], File.ReadAllBytes(_setter.Applied[1]));
     }
+
+    private static HttpResponseMessage Png(int width, int height)
+    {
+        var bytes = new byte[24];
+        new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' }.CopyTo(bytes, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(16), width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(20), height);
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new("image/png");
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content };
+    }
+
+    [Theory]
+    [InlineData(1206, 491, 3840, 2160, "b")]
+    [InlineData(1920, 1080, 3840, 2160, "a")] // today's picture only has to be Full HD
+    [InlineData(1920, 1080, 800, 600, "a")]
+    public async Task Small_pictures_give_way_to_larger_ones(int aWidth, int aHeight, int bWidth, int bHeight, string expected)
+    {
+        _daily.Photos = ["a", "b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg" ? Png(aWidth, aHeight) : Png(bWidth, bHeight), _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal(expected, service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_picture_that_fails_to_download_is_passed_over()
+    {
+        _daily.Photos = ["a", "b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg"
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+            : FakeHandler.Image(), _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal("b", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task Todays_picture_is_tried_again_after_a_failed_download()
+    {
+        var down = true;
+        _daily.Photos = ["2", "1"];
+        var service = Create(r => down && r.RequestUri!.AbsolutePath == "/2.jpg"
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+            : FakeHandler.Image(), _daily);
+        await service.RefreshAsync();
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => service.RefreshAsync());
+        Assert.Equal("1", service.State.PhotoId);
+        Assert.Single(_setter.Applied);
+
+        down = false;
+        await service.RefreshAsync();
+
+        Assert.Equal("2", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task Todays_full_hd_picture_beats_an_older_larger_one()
+    {
+        _daily.Photos = ["a", "b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg" ? Png(1920, 1543 - 400) : Png(3840, 2160), _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal("a", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task An_older_picture_is_not_brought_back_when_todays_is_too_small()
+    {
+        _daily.Photos = ["b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/b.jpg" ? Png(3840, 2160) : Png(800, 600), _daily);
+        await service.RefreshAsync();
+
+        _daily.Photos = ["c", "b"];
+        await service.RefreshAsync();
+
+        Assert.Single(_setter.Applied);
+        Assert.Equal("c", service.State.NewestSeenId);
+    }
+
+    [Theory]
+    [InlineData(3000, 4500)]
+    [InlineData(9000, 2000)]
+    public async Task Tall_and_very_wide_pictures_are_passed_over(int width, int height)
+    {
+        _daily.Photos = ["a", "b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg" ? Png(width, height) : Png(3840, 2160), _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal("b", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task An_unavailable_picture_of_the_day_does_not_cycle_older_ones()
+    {
+        _daily.Photos = ["4", "3", "2", "1"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/5.jpg"
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+            : FakeHandler.Image(), _daily);
+        await service.RefreshAsync();
+
+        _daily.Photos = ["5", "4", "3", "2", "1"];
+        for (var tick = 0; tick < 3; tick++)
+        {
+            await Assert.ThrowsAnyAsync<HttpRequestException>(() => service.RefreshAsync());
+        }
+
+        Assert.Single(_setter.Applied);
+
+        await service.NextAsync();
+        Assert.Equal("3", service.State.PhotoId);
+        Assert.Equal("4", service.State.NewestSeenId);
+    }
 }

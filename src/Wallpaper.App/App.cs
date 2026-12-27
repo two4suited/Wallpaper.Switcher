@@ -16,7 +16,9 @@ public sealed partial class App : Application
     private const string StartAtLoginText = "Start at login";
 
     private readonly NativeMenuItem _status = new() { Header = "Starting...", IsEnabled = false };
-    private readonly NativeMenuItem _info = new() { Header = "Photo info", IsEnabled = false };
+    private readonly NativeMenuItem _info = new() { Header = "Read more about this picture", IsEnabled = false };
+    private readonly NativeMenuItem[] _description =
+        [.. Enumerable.Range(0, 4).Select(_ => new NativeMenuItem { IsEnabled = false, IsVisible = false })];
     private readonly NativeMenuItem _credit = new() { Header = "", IsEnabled = false, IsVisible = false };
     private readonly Dictionary<string, NativeMenuItem> _sourceItems = [];
     private readonly NativeMenuItem _startAtLogin = new() { Header = StartAtLoginText };
@@ -115,7 +117,7 @@ public sealed partial class App : Application
         _blockedWhileInstalling.AddRange([next, sourceMenu, settings, _startAtLogin, _autoUpdate]);
 
         var menu = new NativeMenu();
-        foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit })
+        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
         {
             menu.Items.Add(item);
         }
@@ -173,6 +175,12 @@ public sealed partial class App : Application
                 _credit.Header = state.Credit;
                 _credit.IsVisible = state.Credit.Length > 0;
                 _info.IsEnabled = state.InfoUrl is not null;
+                var lines = MenuText.Wrap(state.Description);
+                for (var i = 0; i < _description.Length; i++)
+                {
+                    _description[i].Header = i < lines.Count ? lines[i] : "";
+                    _description[i].IsVisible = i < lines.Count;
+                }
             }
         }
         catch (SourceException e)
