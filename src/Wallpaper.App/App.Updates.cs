@@ -48,7 +48,8 @@ public sealed partial class App
     /// </summary>
     private async Task RestartIfUpdatedAsync(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        if (_stagedVersion is null || _changes > 0 || _settingsWindow is not null || !_updates!.CanInstall || !AutoUpdateEnabled())
+        if (_stagedVersion is null || _changes > 0 || _settingsWindow is not null || !_updates!.CanInstall || !AutoUpdateEnabled() ||
+            _updates.Updater.HasFailed(_stagedVersion))
         {
             return;
         }
@@ -174,8 +175,10 @@ public sealed partial class App
     private async Task InstallAsync(IClassicDesktopStyleApplicationLifetime desktop)
     {
         _update.Header = "Installing the update...";
+        SetInstalling(true);
         if (!await Task.Run(_updates!.InstallStaged))
         {
+            SetInstalling(false);
             _stagedVersion = null;
             _status.Header = "Couldn't install the update";
             return;
@@ -193,6 +196,15 @@ public sealed partial class App
         }
 
         desktop.Shutdown();
+    }
+
+    private void SetInstalling(bool installing)
+    {
+        _installing = installing;
+        foreach (var item in _blockedWhileInstalling)
+        {
+            item.IsEnabled = !installing;
+        }
     }
 
     private void MarkUpdate() =>
