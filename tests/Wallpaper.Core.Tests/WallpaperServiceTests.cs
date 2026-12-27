@@ -252,4 +252,26 @@ public sealed class WallpaperServiceTests : IDisposable
 
         Assert.Equal("b", service.State.PhotoId);
     }
+
+    [Fact]
+    public async Task An_unavailable_picture_of_the_day_does_not_cycle_older_ones()
+    {
+        _daily.Photos = ["4", "3", "2", "1"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/5.jpg"
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+            : FakeHandler.Image(), _daily);
+        await service.RefreshAsync();
+
+        _daily.Photos = ["5", "4", "3", "2", "1"];
+        for (var tick = 0; tick < 3; tick++)
+        {
+            await Assert.ThrowsAnyAsync<HttpRequestException>(() => service.RefreshAsync());
+        }
+
+        Assert.Single(_setter.Applied);
+
+        await service.NextAsync();
+        Assert.Equal("3", service.State.PhotoId);
+        Assert.Equal("4", service.State.NewestSeenId);
+    }
 }

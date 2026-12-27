@@ -101,6 +101,12 @@ public sealed class WallpaperService
 
         var rotated = Enumerable.Range(1, photos.Count).Select(step => photos[(index + step) % photos.Count]);
         await ApplyAsync(source, rotated, newest, cancellationToken);
+
+        // Looking back past a picture that wouldn't download doesn't count it as seen.
+        if (_failed.Contains(Key(source, photos[0])))
+        {
+            (State with { NewestSeenId = state.SourceId == source.Id ? state.NewestSeenId : State.PhotoId }).Save(_statePath);
+        }
     }, cancellationToken);
 
     /// <summary>Remembers the source and shows one of its photos.</summary>
@@ -212,6 +218,14 @@ public sealed class WallpaperService
                 e is SourceException or HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
             {
                 _failed.Add(Key(source, photo));
+
+                // With this source's picture already up, keep it and try today's again later. Moving on to an
+                // older one would change the wallpaper on every tick for as long as today's can't be had.
+                if (newest && State.SourceId == source.Id)
+                {
+                    throw;
+                }
+
                 missedNewest |= newest;
                 failure = e;
                 continue;
@@ -266,11 +280,7 @@ public sealed class WallpaperService
         async Task FinishAsync(Photo photo, string path)
         {
             // If today's picture only failed to download, don't count it as seen, so it is tried again.
-            var seen = missedNewest ? (State.SourceId == source.Id ? State.NewestSeenId : null) ?? photo.Id : newestSeen;
-            if (missedNewest && State.SourceId == source.Id && State.PhotoId == photo.Id)
-            {
-                return;
-            }
+            var seen = missedNewest ? photo.Id : newestSeen;
 
             await ShowAsync(source, photo, path, seen, cancellationToken);
         }
