@@ -8,6 +8,23 @@ public class LiveSourceTests
 {
     private const int Attempts = 3;
 
+    // As the app does, pass over pictures the source turns down.
+    private static async Task<Photo> FirstSuitableAsync(IPhotoSource source, IReadOnlyList<Photo> photos)
+    {
+        foreach (var candidate in photos.SkipLast(1))
+        {
+            try
+            {
+                return await source.CompleteAsync(candidate);
+            }
+            catch (SourceException e) when (e.Unsuitable)
+            {
+            }
+        }
+
+        return await source.CompleteAsync(photos[^1]);
+    }
+
     // Skipped rather than passed when the services aren't being called.
     public static bool Enabled => Environment.GetEnvironmentVariable("LIVE_TESTS") == "1";
 
@@ -31,7 +48,7 @@ public class LiveSourceTests
                 var photos = await source.GetPhotosAsync(new Settings { NpsApiKey = "DEMO_KEY" });
 
                 Assert.NotEmpty(photos);
-                var photo = await source.CompleteAsync(photos[0]);
+                var photo = await FirstSuitableAsync(source, photos);
                 Assert.NotEmpty(photo.Credit);
                 using var response = await http.GetAsync(photo.ImageUrl, HttpCompletionOption.ResponseHeadersRead);
                 if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests)

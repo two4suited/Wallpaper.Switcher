@@ -43,6 +43,14 @@ public sealed partial class EsoSource(HttpClient http) : IPhotoSource
     public async Task<Photo> CompleteAsync(Photo photo, CancellationToken cancellationToken = default)
     {
         var page = await GetTextAsync(photo.InfoUrl!, cancellationToken);
+        // The page states the size, which saves downloading a picture that would be passed over.
+        if (Size().Match(page) is { Success: true } size &&
+            int.TryParse(size.Groups[1].Value, out var width) && int.TryParse(size.Groups[2].Value, out var height) &&
+            (width < 1920 || height < 1080 || width < height || width > height * 2.5 || (long)width * height > 100_000_000))
+        {
+            throw SourceException.NotSuitable("This ESO picture doesn't suit a desktop.");
+        }
+
         var credit = Json.PlainText(Credit().Match(page).Groups[1].Value);
         return credit.Length > 0
             ? photo with { Credit = credit + ", CC BY 4.0" }
@@ -59,6 +67,9 @@ public sealed partial class EsoSource(HttpClient http) : IPhotoSource
 
     [GeneratedRegex("^/public/images/([A-Za-z0-9_-]+)/$")]
     private static partial Regex ImagePage();
+
+    [GeneratedRegex(@"\b(\d{3,6})\s*x\s*(\d{3,6})\s*px\b")]
+    private static partial Regex Size();
 
     [GeneratedRegex("<div class=\"credit\">(.*?)</div>", RegexOptions.Singleline)]
     private static partial Regex Credit();

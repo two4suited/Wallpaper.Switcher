@@ -7,6 +7,8 @@ namespace Wallpaper.Core.Sources;
 public sealed partial class NasaStationSource(HttpClient http) : IPhotoSource
 {
     private const long MaxOriginalBytes = 25_000_000;
+    private const int Pages = 20;
+    private const int Enough = 15;
 
     public string Id => "nasa-station";
 
@@ -14,11 +16,21 @@ public sealed partial class NasaStationSource(HttpClient http) : IPhotoSource
 
     public async Task<IReadOnlyList<Photo>> GetPhotosAsync(Settings settings, CancellationToken cancellationToken = default)
     {
-        // A random page of the search gives variety; history avoids repeats.
-        var url = "https://images-api.nasa.gov/search?q=crew%20earth%20observations&media_type=image" +
-            $"&page={Random.Shared.Next(1, 21)}";
-        using var document = await Json.GetAsync(http, new HttpRequestMessage(HttpMethod.Get, url), Name, cancellationToken);
-        return Parse(document.RootElement);
+        // A random page of the search gives variety. Some pages hold only a few usable photos, so add more
+        // pages until there is enough to choose from.
+        var photos = new List<Photo>();
+        foreach (var page in Enumerable.Range(1, Pages).OrderBy(_ => Random.Shared.Next()).Take(3))
+        {
+            var url = $"https://images-api.nasa.gov/search?q=crew%20earth%20observations&media_type=image&page={page}";
+            using var document = await Json.GetAsync(http, new HttpRequestMessage(HttpMethod.Get, url), Name, cancellationToken);
+            photos.AddRange(Parse(document.RootElement).Where(p => photos.All(have => have.Id != p.Id)));
+            if (photos.Count >= Enough)
+            {
+                break;
+            }
+        }
+
+        return photos;
     }
 
     private static IReadOnlyList<Photo> Parse(JsonElement root)
@@ -34,7 +46,7 @@ public sealed partial class NasaStationSource(HttpClient http) : IPhotoSource
             // Anything marked as someone else's is left out.
             var about = Json.Text(data, "title") + " " + description;
             if (!id.StartsWith("iss", StringComparison.OrdinalIgnoreCase) || description.Contains('\u00a9') ||
-                !about.Contains("Earth observation", StringComparison.OrdinalIgnoreCase) || Hardware().IsMatch(about))
+                !about.Contains("Earth observation", StringComparison.OrdinalIgnoreCase) || Hardware().IsMatch(about) || OthersCredit().IsMatch(description))
             {
                 continue;
             }
@@ -65,6 +77,10 @@ public sealed partial class NasaStationSource(HttpClient http) : IPhotoSource
 
     [GeneratedRegex(@"\b(cube\s?sats?|spacewalk|cosmonauts?|module|soyuz|dragon|cygnus|canadarm2?|deploy\w*|pictured|supply vehicle|spacecraft)\b", RegexOptions.IgnoreCase)]
     private static partial Regex Hardware();
+
+    // Partner agencies' crew take photos too, credited as theirs.
+    [GeneratedRegex(@"\b(credit|courtesy)( of)?\s*:?\s+(?!(of\s+)?NASA\b)(?!:)\S", RegexOptions.IgnoreCase)]
+    private static partial Regex OthersCredit();
 
     // Many captions open with the photo's id and date, which says nothing about the place.
     [GeneratedRegex(@"^\s*ISS\d[\w-]*\s*\([^)]*\)\s*-+\s*", RegexOptions.IgnoreCase)]

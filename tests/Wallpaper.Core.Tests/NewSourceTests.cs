@@ -30,6 +30,19 @@ public class NewSourceTests
         Assert.Equal("ESO/C. Fruck, CC BY 4.0", (await source.CompleteAsync(photo)).Credit);
     }
 
+    [Theory]
+    [InlineData("2964 x 4000 px")]
+    [InlineData("28871 x 13063 px")]
+    public async Task Eso_refuses_a_picture_by_the_size_on_its_page(string size)
+    {
+        var source = new EsoSource(Returns(_ => $"<td>{size}</td><div class=\"credit\">ESO</div>"));
+
+        var error = await Assert.ThrowsAsync<SourceException>(() => source.CompleteAsync(
+            new Photo("a", "", "", new Uri("https://cdn.eso.org/a.jpg"), new Uri("https://www.eso.org/public/images/a/"))));
+
+        Assert.True(error.Unsuitable);
+    }
+
     [Fact]
     public async Task Commons_daily_dates_each_picture_newest_first()
     {
@@ -78,7 +91,8 @@ public class NewSourceTests
 
         var json = JsonSerializer.Serialize(new
         {
-            collection = new { items = new[] { Item("iss1", 4000, 1000), Item("iss2", 4000, 90_000_000), Item("iss3", 1200, 10), Item("jsc4", 4000, 10), Item("iss5", 4000, 10, "Earth observation with a CubeSat deployed.") } },
+            collection = new { items = new[] { Item("iss1", 4000, 1000), Item("iss2", 4000, 90_000_000), Item("iss3", 1200, 10), Item("jsc4", 4000, 10), Item("iss5", 4000, 10, "Earth observation with a CubeSat deployed."),
+                Item("iss6", 4000, 10, "Earth observation. Credit: ESA/Someone"), Item("iss7", 4000, 10, "Earth observation. Image courtesy of JAXA.") } },
         });
 
         var photos = await new NasaStationSource(Returns(_ => json)).GetPhotosAsync(new Settings(), TestContext.Current.CancellationToken);
