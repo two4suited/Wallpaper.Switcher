@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Wallpaper.Core;
@@ -16,7 +15,7 @@ internal static class Program
         // Exits before touching anything, so a build can be checked for being able to start.
         if (args is ["--version"])
         {
-            Console.WriteLine(typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+            Console.WriteLine(AppVersion.Of(typeof(Program).Assembly));
             return;
         }
 
