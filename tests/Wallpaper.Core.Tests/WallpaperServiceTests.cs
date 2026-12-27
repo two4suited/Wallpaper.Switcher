@@ -139,6 +139,26 @@ public sealed class WallpaperServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Changing_the_picture_size_sets_the_same_picture_again()
+    {
+        var service = Create();
+        await service.ReapplyAsync();
+        Assert.Empty(_setter.Applied);
+
+        await service.SelectSourceAsync("pool");
+        Assert.False(_setter.Filled);
+
+        await service.UpdateSettingsAsync(s => s with { FillScreen = true });
+        await service.ReapplyAsync();
+
+        Assert.True(_setter.Filled);
+        Assert.Equal(_setter.Applied[0], _setter.Applied[1]);
+
+        await service.NextAsync();
+        Assert.True(_setter.Filled);
+    }
+
+    [Fact]
     public async Task Keeping_pictures_keeps_them()
     {
         var service = Create();

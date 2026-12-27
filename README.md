@@ -69,7 +69,7 @@ Turn it off before deleting the app.
 | NASA picture of the day | None. Reads NASA's Astronomy Picture of the Day feed. |
 | My photo folder | Put JPG or PNG files in `Pictures/Wallpaper.Switcher Photos`, or choose a folder in Settings |
 
-**Settings...** in the menu sets the source, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
+**Settings...** in the menu sets the source, the picture size, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
 
 If something doesn't work, `log.txt` records what happened. It is in `~/Library/Application Support/Wallpaper.Switcher` on macOS and `%LOCALAPPDATA%\Wallpaper.Switcher` on Windows.
 
@@ -79,7 +79,7 @@ The menu shows a short description of the picture where the source has one (Bing
 
 If a source is down, the current wallpaper stays and the app tries again every 30 minutes. It does not switch to another source.
 
-Pictures are fitted to the screen, so the whole picture shows, with black bars where its shape differs. On macOS, only the Space you are viewing on each display is updated.
+By default the whole picture is fitted to the screen, with black bars where its shape differs. On a wide screen you may prefer **Fill the screen** under **Picture size** in Settings, which covers the screen and crops the edges. On macOS, only the Space you are viewing on each display is updated.
 
 ## Release
 

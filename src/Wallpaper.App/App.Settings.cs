@@ -102,7 +102,22 @@ public sealed partial class App
 
             // Show the result without making the window wait for a download.
             var newFolder = after.Source == "folder" && before.PhotoFolder != after.PhotoFolder;
-            _ = RunAsync(s => newFolder ? s.NextAsync() : s.RefreshAsync());
+            var resize = before.FillScreen != after.FillScreen;
+            _ = RunAsync(async s =>
+            {
+                // First, so it isn't lost if fetching a new picture fails; and a failure here doesn't stop the fetch.
+                try
+                {
+                    if (resize)
+                    {
+                        await s.ReapplyAsync();
+                    }
+                }
+                finally
+                {
+                    await (newFolder ? s.NextAsync() : s.RefreshAsync());
+                }
+            });
 
             if (startAtLogin == true)
             {

@@ -45,4 +45,13 @@ public sealed class SettingsFormTests : IDisposable
         Assert.Equal("{ nope", File.ReadAllText(service.SettingsPath + ".bak"));
         Assert.Equal("k", Settings.Load(service.SettingsPath).NpsApiKey);
     }
+
+    [Fact]
+    public void Merging_takes_the_picture_size_only_if_it_was_changed()
+    {
+        var shown = new Settings();
+
+        Assert.True(SettingsForm.Merge(shown, shown, shown with { FillScreen = true }).FillScreen);
+        Assert.True(SettingsForm.Merge(shown with { FillScreen = true }, shown, shown).FillScreen);
+    }
 }

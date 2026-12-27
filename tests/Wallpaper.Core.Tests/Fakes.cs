@@ -7,8 +7,9 @@ internal sealed class FakeSetter : IWallpaperSetter
 {
     public List<string> Applied { get; } = [];
     public bool Fail { get; set; }
+    public bool Filled { get; private set; }
 
-    public Task SetAsync(string imagePath, CancellationToken cancellationToken = default)
+    public Task SetAsync(string imagePath, bool fill, CancellationToken cancellationToken = default)
     {
         if (Fail)
         {
@@ -16,6 +17,7 @@ internal sealed class FakeSetter : IWallpaperSetter
         }
 
         Applied.Add(imagePath);
+        Filled = fill;
         return Task.CompletedTask;
     }
 }

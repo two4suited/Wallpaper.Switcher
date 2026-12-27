@@ -28,6 +28,7 @@ public static class SettingsForm
         NpsApiKey = edited.NpsApiKey != shown.NpsApiKey ? edited.NpsApiKey.Trim() : current.NpsApiKey,
         PhotoFolder = edited.PhotoFolder != shown.PhotoFolder ? edited.PhotoFolder.Trim() : current.PhotoFolder,
         AutoUpdate = edited.AutoUpdate != shown.AutoUpdate ? edited.AutoUpdate : current.AutoUpdate,
+        FillScreen = edited.FillScreen != shown.FillScreen ? edited.FillScreen : current.FillScreen,
         CleanupDays = edited.CleanupDays != shown.CleanupDays ? edited.CleanupDays : current.CleanupDays,
     };
 }

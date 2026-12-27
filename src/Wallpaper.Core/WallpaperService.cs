@@ -113,6 +113,15 @@ public sealed partial class WallpaperService
         }
     }, cancellationToken);
 
+    /// <summary>Sets the current picture again, so a change to how it is shown takes effect.</summary>
+    public Task ReapplyAsync(CancellationToken cancellationToken = default) => Locked(async () =>
+    {
+        if (State.FileName is { } name && Path.Combine(_cacheFolder, name) is var path && File.Exists(path))
+        {
+            await _setter.SetAsync(path, Settings.Load(SettingsPath).FillScreen, cancellationToken);
+        }
+    }, cancellationToken);
+
     /// <summary>Remembers the source and shows one of its photos.</summary>
     public async Task SelectSourceAsync(string id, CancellationToken cancellationToken = default)
     {
@@ -350,7 +359,7 @@ public sealed partial class WallpaperService
 
         File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
 
-        await _setter.SetAsync(path, cancellationToken);
+        await _setter.SetAsync(path, Settings.Load(SettingsPath).FillScreen, cancellationToken);
 
         var history = State.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
         new AppState
