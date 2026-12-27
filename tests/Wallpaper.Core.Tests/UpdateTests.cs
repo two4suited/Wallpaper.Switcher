@@ -101,6 +101,76 @@ public sealed class UpdateTests : IDisposable
         Assert.Null(updater.Staged());
     }
 
+    [Fact]
+    public async Task A_stalled_download_gives_up()
+    {
+        var http = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new Stalled()) }));
+        var updater = new Updater(http, _key.ExportSubjectPublicKeyInfoPem(), "osx-arm64", "2026.12.26",
+            Path.Combine(_root, "updates"), TimeSpan.FromMilliseconds(200));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.DownloadAsync("2026.12.27"));
+    }
+
+    [Fact]
+    public async Task A_staged_archive_changed_on_disk_is_refused()
+    {
+        Publish();
+        var updater = Create();
+        await updater.DownloadAsync("2026.12.27");
+
+        File.WriteAllBytes(updater.Staged()!.Value.Archive, [9]);
+
+        Assert.Null(updater.Staged());
+        Assert.Null(Create(current: "2026.12.27").Staged());
+    }
+
+    [Fact]
+    public void A_failed_version_is_remembered_after_discarding()
+    {
+        var updater = Create();
+        updater.MarkFailed("2026.12.27");
+        updater.Discard();
+
+        Assert.True(updater.HasFailed("2026.12.27"));
+        Assert.False(updater.HasFailed("2026.12.28"));
+    }
+
+    [Fact]
+    public void Cleaning_up_keeps_the_old_copy_when_nothing_is_installed()
+    {
+        var target = Path.Combine(_root, "installed");
+        File.WriteAllText(target + ".update-old", "old");
+
+        CreateInstaller(target, "2").CleanUp();
+
+        Assert.True(File.Exists(target + ".update-old"));
+    }
+
+    [Fact]
+    public void The_committed_public_key_loads()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "packaging", "update-key.pub.pem")))
+        {
+            folder = folder.Parent;
+        }
+
+        using var key = ECDsa.Create();
+        key.ImportFromPem(File.ReadAllText(Path.Combine(folder!.FullName, "packaging", "update-key.pub.pem")));
+        Assert.Equal(256, key.KeySize);
+    }
+
+    private sealed class Stalled : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override bool CanSeek => false;
+    }
+
     private static async Task AssertRejected(Updater updater)
     {
         await Assert.ThrowsAsync<SourceException>(() => updater.DownloadAsync("2026.12.27"));

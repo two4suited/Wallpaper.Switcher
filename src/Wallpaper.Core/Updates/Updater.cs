@@ -9,7 +9,8 @@ namespace Wallpaper.Core.Updates;
 /// Finds newer releases of this app and downloads them. A download is kept only if the release's checksum list
 /// carries a signature made with the project's key and names this exact version and file.
 /// </summary>
-public sealed class Updater(HttpClient http, string? publicKey, string runtimeId, string currentVersion, string folder)
+public sealed class Updater(HttpClient http, string? publicKey, string runtimeId, string currentVersion, string folder,
+    TimeSpan? stallTimeout = null)
 {
     public const string ReleasesPage = "https://github.com/two4suited/Wallpaper.Switcher/releases/latest";
 
@@ -62,24 +63,29 @@ public sealed class Updater(HttpClient http, string? publicKey, string runtimeId
             return;
         }
 
+        // The client's own timeout doesn't cover reading the body, so give up when nothing arrives.
+        var patience = stallTimeout ?? TimeSpan.FromMinutes(2);
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
         // Built under another name, so an interrupted download is never mistaken for a finished one.
         var partial = Path.Combine(folder, "partial");
         Delete(folder);
         Directory.CreateDirectory(partial);
         foreach (var file in new[] { "SHA256SUMS", "SHA256SUMS.sig", ArchiveName(version) })
         {
-            using var response = await http.GetAsync($"{Downloads}v{version}/{file}", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            stall.CancelAfter(patience);
+            using var response = await http.GetAsync($"{Downloads}v{version}/{file}", HttpCompletionOption.ResponseHeadersRead, stall.Token);
             if (!response.IsSuccessStatusCode)
             {
                 throw SourceException.Answered("GitHub", response.StatusCode);
             }
 
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var source = await response.Content.ReadAsStreamAsync(stall.Token);
             await using var target = File.Create(Path.Combine(partial, file));
             var buffer = new byte[81920];
             long total = 0;
             int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+            while ((read = await source.ReadAsync(buffer, stall.Token)) > 0)
             {
                 if ((total += read) > MaxArchiveBytes)
                 {
@@ -87,6 +93,7 @@ public sealed class Updater(HttpClient http, string? publicKey, string runtimeId
                 }
 
                 await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                stall.CancelAfter(patience);
             }
         }
 
@@ -115,8 +122,44 @@ public sealed class Updater(HttpClient http, string? publicKey, string runtimeId
         return version is not null && Verified(version) is { } archive ? (version, archive) : null;
     }
 
-    /// <summary>Throws away anything downloaded.</summary>
-    public void Discard() => Delete(folder);
+    /// <summary>Throws away anything downloaded, as far as it can.</summary>
+    public void Discard()
+    {
+        try
+        {
+            Delete(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    // Kept beside the download folder, so discarding doesn't forget it.
+    private string FailedPath => folder + "-failed.txt";
+
+    /// <summary>Remembers a version that wouldn't install, so it isn't fetched over and over.</summary>
+    public void MarkFailed(string version)
+    {
+        try
+        {
+            File.WriteAllText(FailedPath, version);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    public bool HasFailed(string version)
+    {
+        try
+        {
+            return File.Exists(FailedPath) && File.ReadAllText(FailedPath) == version;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     private string? Verified(string version)
     {

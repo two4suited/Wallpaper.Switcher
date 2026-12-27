@@ -30,5 +30,6 @@ Velopack relies on operating system code signing, which these downloads don't ha
 * Good, because a swapped or added release file is rejected without the key.
 * Good, because it needs only what .NET already includes.
 * Bad, because whoever can change the release workflow can use the key.
+* Bad, because a power cut between the two renames of the swap leaves the old copy under another name, to be renamed by hand.
 * Bad, because losing the key means installed copies must be updated by hand.
 * Bad, because a copy somewhere it can't write to is only told about the new version.

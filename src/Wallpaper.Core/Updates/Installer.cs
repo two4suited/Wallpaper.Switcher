@@ -7,9 +7,9 @@ namespace Wallpaper.Core.Updates;
 public sealed class Installer(string target, string payloadName, string executableInPayload,
     Action<string, string> extract, Func<string, string> readVersion)
 {
-    private string Staging => target + ".new";
+    private string Staging => target + ".update-new";
 
-    private string Previous => target + ".old";
+    private string Previous => target + ".update-old";
 
     /// <summary>What to replace for this running executable, or null if it isn't an installed release.</summary>
     public static string? Target(string executable, bool mac)
@@ -31,9 +31,10 @@ public sealed class Installer(string target, string payloadName, string executab
     {
         try
         {
-            Delete(Staging);
-            Directory.CreateDirectory(Staging);
-            Directory.Delete(Staging);
+            // A name of its own, so asking never disturbs an install in progress.
+            var probe = $"{target}.{Guid.NewGuid():N}";
+            Directory.CreateDirectory(probe);
+            Directory.Delete(probe);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -77,7 +78,12 @@ public sealed class Installer(string target, string payloadName, string executab
     public void CleanUp()
     {
         TryDelete(Staging);
-        TryDelete(Previous);
+
+        // With nothing installed, the old copy is the only one left.
+        if (File.Exists(target) || Directory.Exists(target))
+        {
+            TryDelete(Previous);
+        }
     }
 
     private static void Move(string from, string to)

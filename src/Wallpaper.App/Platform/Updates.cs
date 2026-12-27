@@ -35,37 +35,56 @@ internal sealed class Updates
     /// <summary>True when this copy can download, verify and replace itself.</summary>
     public bool CanInstall => Updater.IsRelease && Updater.CanVerify && _installer?.CanWrite() == true;
 
-    /// <summary>Installs a downloaded update if there is one. The caller then restarts.</summary>
+    /// <summary>
+    /// Installs a downloaded update if there is one. True means this copy's files were replaced,
+    /// so the caller must restart or exit. Never throws: an update problem must not stop the app.
+    /// </summary>
     public bool InstallStaged()
     {
-        _installer?.CleanUp();
-        if (Updater.Staged() is not { } staged || !CanInstall)
-        {
-            return false;
-        }
-
+        string? version = null;
         try
         {
-            _installer!.Install(staged.Archive, staged.Version);
-            Updater.Discard();
-            return true;
+            _installer?.CleanUp();
+            if (Updater.Staged() is not { } staged || !CanInstall)
+            {
+                return false;
+            }
+
+            version = staged.Version;
+            _installer!.Install(staged.Archive, version);
         }
         catch (Exception e)
         {
             // The installed copy is still in place. Drop the download so it isn't retried on every start.
             Trace.TraceError(e.ToString());
-            Updater.Discard();
+            if (version is not null)
+            {
+                Updater.MarkFailed(version);
+                Updater.Discard();
+            }
+
             return false;
         }
+
+        Updater.Discard();
+        return true;
     }
 
     /// <summary>Starts the installed copy. Release the single-instance lock first.</summary>
     public void Start()
     {
-        var start = OperatingSystem.IsMacOS()
-            ? new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-n", _target! } }
-            : new ProcessStartInfo(_target!);
-        Process.Start(start)?.Dispose();
+        if (!OperatingSystem.IsMacOS())
+        {
+            Process.Start(new ProcessStartInfo(_target!))?.Dispose();
+            return;
+        }
+
+        // Wait for open to hand over: exiting first can take it down with us under launchd.
+        using var open = Process.Start(new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-n", _target! } })!;
+        if (!open.WaitForExit(TimeSpan.FromSeconds(30)) || open.ExitCode != 0)
+        {
+            throw new InvalidOperationException("The updated app didn't start.");
+        }
     }
 
     private static string? PublicKey()

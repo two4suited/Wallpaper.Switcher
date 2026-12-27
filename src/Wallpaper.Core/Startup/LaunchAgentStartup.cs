@@ -34,6 +34,8 @@ public sealed class LaunchAgentStartup(string agentsFolder) : IStartupRegistrati
             new XElement("key", "ProgramArguments"), new XElement("array",
                 new[] { command.Executable }.Concat(command.Arguments).Select(a => new XElement("string", a))),
             new XElement("key", "RunAtLoad"), new XElement("true"),
+            // Lets an updated copy started by this one outlive it.
+            new XElement("key", "AbandonProcessGroup"), new XElement("true"),
             new XElement("key", "LimitLoadToSessionType"), new XElement("string", "Aqua"));
 
         var document = new XDocument(

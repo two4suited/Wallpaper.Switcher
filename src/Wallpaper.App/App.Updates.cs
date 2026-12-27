@@ -15,8 +15,13 @@ public sealed partial class App
     private readonly NativeMenuItem _autoUpdate = new() { Header = AutoUpdateText };
     private Updates? _updates;
     private string? _newVersion;
+    private string? _stagedVersion;
     private DateTime _lastUpdateCheck;
+
+    // Checking, downloading, installing and discarding share files, so only one runs at a time.
+    // Set and read on the UI thread only.
     private bool _updating;
+    private CancellationTokenSource? _download;
 
     private void SetUpUpdates(HttpClient http, IClassicDesktopStyleApplicationLifetime desktop)
     {
@@ -32,39 +37,32 @@ public sealed partial class App
     {
         if (DateTime.UtcNow - _lastUpdateCheck >= TimeSpan.FromDays(1))
         {
-            await UpdateAsync(download: AutoUpdateEnabled(), asked: false);
+            await UpdateExclusivelyAsync(() => CheckAsync(asked: false));
         }
     }
 
-    private async Task OnUpdateClickedAsync(IClassicDesktopStyleApplicationLifetime desktop)
+    private Task OnUpdateClickedAsync(IClassicDesktopStyleApplicationLifetime desktop) => UpdateExclusivelyAsync(async () =>
     {
-        if (_newVersion is null)
+        // The label says what a click does: install what is downloaded, unless something newer is out.
+        if (_stagedVersion is not null && (_newVersion is null || _newVersion == _stagedVersion))
         {
-            await UpdateAsync(download: true, asked: true);
+            await InstallAsync(desktop);
         }
-        else if (!_updates!.CanInstall)
+        else if (_newVersion is null)
+        {
+            await CheckAsync(asked: true);
+        }
+        else if (!_updates!.CanInstall || _updates.Updater.HasFailed(_newVersion))
         {
             Open(new Uri(Updater.ReleasesPage));
         }
-        else if (_updates.Updater.Staged() is null)
-        {
-            await UpdateAsync(download: true, asked: true);
-        }
-        else if (await Task.Run(_updates.InstallStaged))
-        {
-            Program.ReleaseInstanceLock();
-            _updates.Start();
-            desktop.Shutdown();
-        }
         else
         {
-            _newVersion = null;
-            _update.Header = "Check for updates";
-            _status.Header = "Couldn't install the update";
+            await DownloadAsync(_newVersion);
         }
-    }
+    });
 
-    private async Task UpdateAsync(bool download, bool asked)
+    private async Task UpdateExclusivelyAsync(Func<Task> action)
     {
         if (_updating)
         {
@@ -72,50 +70,107 @@ public sealed partial class App
         }
 
         _updating = true;
+        _update.IsEnabled = false;
         try
         {
-            _lastUpdateCheck = DateTime.UtcNow;
-            _newVersion = await _updates!.Updater.CheckAsync();
-            if (_newVersion is null)
-            {
-                _update.Header = "Check for updates";
-                if (asked)
-                {
-                    _status.Header = _updates.Updater.IsRelease ? "You have the latest version" : "Builds from source don't update";
-                }
-
-                return;
-            }
-
-            if (!_updates.CanInstall)
-            {
-                _update.Header = $"Get version {_newVersion}";
-                return;
-            }
-
-            _update.Header = $"Download version {_newVersion}";
-            if (download)
-            {
-                _update.Header = $"Downloading {_newVersion}...";
-                await _updates.Updater.DownloadAsync(_newVersion);
-                _update.Header = $"Restart to update to {_newVersion}";
-            }
+            await action();
+        }
+        catch (OperationCanceledException)
+        {
+            // The user turned automatic updates off.
         }
         catch (Exception e)
         {
-            // Being offline is normal; only say so when the user asked.
+            // Being offline is normal. The next tick tries again.
             Trace.TraceError(e.ToString());
-            _update.Header = _newVersion is null ? "Check for updates" : $"Download version {_newVersion}";
-            if (asked)
-            {
-                _status.Header = e is SourceException ? e.Message : "Couldn't check for updates";
-            }
+            _status.Header = e is SourceException ? e.Message : "Couldn't update the app";
         }
         finally
         {
             _updating = false;
+            _update.IsEnabled = true;
+            MarkUpdate();
         }
     }
+
+    private async Task CheckAsync(bool asked)
+    {
+        var updater = _updates!.Updater;
+
+        // Verifying hashes a large file, so keep it off the UI thread.
+        _stagedVersion = await Task.Run(() => updater.Staged()?.Version);
+        try
+        {
+            _newVersion = await updater.CheckAsync();
+        }
+        catch (Exception e) when (!asked)
+        {
+            Trace.TraceError(e.ToString());
+            return;
+        }
+
+        // Only a check that got an answer counts, so an offline start is retried.
+        _lastUpdateCheck = DateTime.UtcNow;
+        if (_newVersion is null)
+        {
+            if (asked)
+            {
+                _status.Header = updater.IsRelease ? "You have the latest version" : "Builds from source don't update";
+            }
+        }
+        else if (_newVersion != _stagedVersion && _updates.CanInstall && !updater.HasFailed(_newVersion) &&
+            (asked || AutoUpdateEnabled()))
+        {
+            await DownloadAsync(_newVersion);
+        }
+    }
+
+    private async Task DownloadAsync(string version)
+    {
+        _update.Header = $"Downloading {version}...";
+        using var cancellation = _download = new CancellationTokenSource();
+        try
+        {
+            _stagedVersion = null;
+            await _updates!.Updater.DownloadAsync(version, cancellation.Token);
+            _stagedVersion = version;
+        }
+        finally
+        {
+            _download = null;
+        }
+    }
+
+    private async Task InstallAsync(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        _update.Header = "Installing the update...";
+        if (!await Task.Run(_updates!.InstallStaged))
+        {
+            _stagedVersion = null;
+            _status.Header = "Couldn't install the update";
+            return;
+        }
+
+        // The files of this copy have been replaced, so it has to exit even if the new one doesn't start.
+        try
+        {
+            Program.ReleaseInstanceLock();
+            _updates.Start();
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+        }
+
+        desktop.Shutdown();
+    }
+
+    private void MarkUpdate() =>
+        _update.Header =
+            _stagedVersion is not null && (_newVersion is null || _newVersion == _stagedVersion) ? $"Restart to update to {_stagedVersion}"
+            : _newVersion is null ? "Check for updates"
+            : _updates!.CanInstall && !_updates.Updater.HasFailed(_newVersion) ? $"Download version {_newVersion}"
+            : $"Get version {_newVersion}";
 
     private bool AutoUpdateEnabled()
     {
@@ -138,10 +193,16 @@ public sealed partial class App
         {
             var settings = Settings.Load(_service!.SettingsPath);
             (settings with { AutoUpdate = !settings.AutoUpdate }).Save(_service.SettingsPath);
-            if (settings.AutoUpdate && !_updating)
+            if (settings.AutoUpdate)
             {
-                _updates!.Updater.Discard();
-                _update.Header = _newVersion is null ? "Check for updates" : $"Download version {_newVersion}";
+                // Turned off: stop a download, and drop one already made so it isn't installed on the next start.
+                _download?.Cancel();
+                if (!_updating)
+                {
+                    _updates!.Updater.Discard();
+                    _stagedVersion = null;
+                    MarkUpdate();
+                }
             }
             else
             {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Wallpaper.App.Platform;
@@ -32,15 +33,9 @@ internal static class Program
         }
 
         // A downloaded update is put in place before anything else starts.
-        using (var http = PhotoSources.CreateHttpClient())
+        if (UpdateAtStartup())
         {
-            var updates = new Updates(http);
-            if (updates.InstallStaged())
-            {
-                ReleaseInstanceLock();
-                updates.Start();
-                return;
-            }
+            return;
         }
 
         AppBuilder.Configure<App>()
@@ -48,5 +43,28 @@ internal static class Program
             .With(new MacOSPlatformOptions { ShowInDock = false })
             .LogToTrace()
             .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+    }
+
+    // True when this copy was replaced and should exit.
+    private static bool UpdateAtStartup()
+    {
+        var replaced = false;
+        try
+        {
+            using var http = PhotoSources.CreateHttpClient();
+            var updates = new Updates(http);
+            replaced = updates.InstallStaged();
+            if (replaced)
+            {
+                ReleaseInstanceLock();
+                updates.Start();
+            }
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+        }
+
+        return replaced;
     }
 }
