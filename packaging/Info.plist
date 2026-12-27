@@ -8,6 +8,8 @@
   <string>com.github.two4suited.wallpaper-switcher</string>
   <key>CFBundleExecutable</key>
   <string>WallpaperSwitcher</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
