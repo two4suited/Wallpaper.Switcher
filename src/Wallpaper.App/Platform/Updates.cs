@@ -48,13 +48,13 @@ internal sealed class Updates
         try
         {
             _installer?.CleanUp();
-            if (Updater.Staged() is not { } staged || !CanInstall)
+            if (Updater.Staged() is not { } staged || Updater.HasFailed(staged.Version) || !CanInstall)
             {
                 return false;
             }
 
             version = staged.Version;
-            _installer!.Install(staged.Archive, version);
+            _installer!.Install(staged.Archive, version, keepPrevious: _probation.Pending);
         }
         catch (Exception e)
         {

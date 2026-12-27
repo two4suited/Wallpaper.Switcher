@@ -6,7 +6,7 @@ namespace Wallpaper.Core.Updates;
 /// </summary>
 public sealed class Probation(string path)
 {
-    private const int AllowedStarts = 2;
+    private const int AllowedStarts = 3;
 
     public void Begin(string version) => Write(version, 0);
 

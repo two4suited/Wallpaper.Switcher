@@ -19,7 +19,7 @@ fi
 
 umask 077
 openssl ecparam -name prime256v1 -genkey -noout -out "$backup"
-(cd "$here/.." && gh secret set UPDATE_SIGNING_KEY < "$backup")
+(cd "$here/.." && gh secret set UPDATE_SIGNING_KEY --env release < "$backup")
 openssl ec -in "$backup" -pubout -out "$public"
 chmod 644 "$public"
 

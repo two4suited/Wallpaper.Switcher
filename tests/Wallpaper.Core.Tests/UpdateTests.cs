@@ -198,11 +198,27 @@ public sealed class UpdateTests : IDisposable
         var probation = new Probation(Path.Combine(_root, "new.txt"));
         probation.Begin("2");
 
-        Assert.False(probation.StartFailsTooOften("2"));
-        Assert.False(probation.StartFailsTooOften("2"));
+        for (var start = 0; start < 3; start++)
+        {
+            Assert.False(probation.StartFailsTooOften("2"));
+        }
+
         Assert.True(probation.StartFailsTooOften("2"));
         probation.End();
         Assert.False(probation.StartFailsTooOften("2"));
+    }
+
+    [Fact]
+    public void Updating_an_unproven_version_keeps_the_copy_from_before_it()
+    {
+        var target = Path.Combine(_root, "installed");
+        File.WriteAllText(target, "bad");
+        File.WriteAllText(target + ".update-old", "good");
+
+        CreateInstaller(target, "3").Install("archive", "3", keepPrevious: true);
+
+        Assert.Equal("new", File.ReadAllText(target));
+        Assert.Equal("good", File.ReadAllText(target + ".update-old"));
     }
 
     private static async Task AssertRejected(Updater updater)

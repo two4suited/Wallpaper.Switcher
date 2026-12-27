@@ -43,7 +43,10 @@ public sealed class Installer(string target, string payloadName, string executab
         }
     }
 
-    public void Install(string archive, string version)
+    /// <param name="keepPrevious">
+    /// True when the installed version hasn't proved itself yet: the copy kept from before it is the better one.
+    /// </param>
+    public void Install(string archive, string version, bool keepPrevious = false)
     {
         try
         {
@@ -56,8 +59,17 @@ public sealed class Installer(string target, string payloadName, string executab
                 throw new SourceException("The downloaded app doesn't start.");
             }
 
-            Delete(Previous);
-            Replace(payload, Previous);
+            var keep = Previous;
+            if (keepPrevious && (File.Exists(Previous) || Directory.Exists(Previous)))
+            {
+                keep = Path.Combine(Staging, "replaced");
+            }
+            else
+            {
+                Delete(Previous);
+            }
+
+            Replace(payload, keep);
         }
         finally
         {
@@ -78,10 +90,18 @@ public sealed class Installer(string target, string payloadName, string executab
         }
     }
 
-    /// <summary>Puts the previous copy back. False if there is none.</summary>
+    /// <summary>Puts the previous copy back. False if there is none, or it doesn't start.</summary>
     public bool RollBack()
     {
         if (!File.Exists(Previous) && !Directory.Exists(Previous))
+        {
+            return false;
+        }
+
+        // Start the old copy first: that shows it works, and loads what starting a process needs. A single-file app
+        // reads its assemblies from its own path, so nothing new can be loaded once the files have been swapped.
+        var executable = Path.GetRelativePath(payloadName, executableInPayload);
+        if (readVersion(executable == "." ? Previous : Path.Combine(Previous, executable)).Length == 0)
         {
             return false;
         }
