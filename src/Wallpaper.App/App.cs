@@ -7,15 +7,20 @@ using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Wallpaper.App.Platform;
 using Wallpaper.Core;
+using Wallpaper.Core.Startup;
 
 namespace Wallpaper.App;
 
 public sealed class App : Application
 {
+    private const string StartAtLoginText = "Start at login";
+
     private readonly NativeMenuItem _status = new() { Header = "Starting...", IsEnabled = false };
     private readonly NativeMenuItem _info = new() { Header = "Photo info", IsEnabled = false };
     private readonly NativeMenuItem _credit = new() { Header = "", IsEnabled = false, IsVisible = false };
     private readonly Dictionary<string, NativeMenuItem> _sourceItems = [];
+    private readonly NativeMenuItem _startAtLogin = new() { Header = StartAtLoginText };
+    private readonly IStartupRegistration _startup = StartupRegistrations.ForCurrentPlatform();
     private WallpaperService? _service;
     private DispatcherTimer? _timer;
 
@@ -32,7 +37,7 @@ public sealed class App : Application
                 http,
                 WallpaperSetters.ForCurrentPlatform(),
                 PhotoSources.All(http, Path.Combine(pictures, "Wallpaper.Switcher Photos")),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Wallpaper.Switcher"),
+                Program.DataFolder,
                 Path.Combine(pictures, "Wallpaper.Switcher Favorites"));
 
             TrayIcon.SetIcons(this, new TrayIcons { CreateTrayIcon(desktop) });
@@ -71,16 +76,19 @@ public sealed class App : Application
         settings.Click += (_, _) => OpenSettings();
         MarkSource();
 
+        _startAtLogin.Click += (_, _) => ToggleStartAtLogin();
+        MarkStartAtLogin();
+
         var quit = new NativeMenuItem { Header = "Quit" };
         quit.Click += (_, _) => desktop.Shutdown();
 
         var menu = new NativeMenu();
-        foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, new NativeMenuItemSeparator(), quit })
+        foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), quit })
         {
             menu.Items.Add(item);
         }
 
-        using var icon = AssetLoader.Open(new Uri("avares://Wallpaper.App/Assets/tray.png"));
+        using var icon = AssetLoader.Open(new Uri("avares://WallpaperSwitcher/Assets/tray.png"));
         return new TrayIcon { Icon = new WindowIcon(icon), ToolTipText = "Wallpaper Switcher", Menu = menu };
     }
 
@@ -127,6 +135,45 @@ public sealed class App : Application
         {
             Trace.TraceError(e.ToString());
             _status.Header = "The settings file can't be read";
+        }
+    }
+
+    private void ToggleStartAtLogin()
+    {
+        try
+        {
+            if (_startup.IsEnabled)
+            {
+                _startup.Disable();
+            }
+            else
+            {
+                _startup.Enable(StartupRegistrations.CurrentCommand());
+            }
+        }
+        catch (SourceException e)
+        {
+            _status.Header = e.Message;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            _status.Header = "Couldn't change start at login";
+        }
+
+        MarkStartAtLogin();
+    }
+
+    private void MarkStartAtLogin()
+    {
+        try
+        {
+            _startAtLogin.Header = (_startup.IsEnabled ? "\u2713 " : "") + StartAtLoginText;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            _status.Header = "Couldn't read the start at login setting";
         }
     }
 
