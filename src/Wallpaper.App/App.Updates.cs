@@ -22,6 +22,7 @@ public sealed partial class App
     // Set and read on the UI thread only.
     private bool _updating;
     private CancellationTokenSource? _download;
+    private bool _turnedOff;
 
     private void SetUpUpdates(HttpClient http, IClassicDesktopStyleApplicationLifetime desktop)
     {
@@ -70,12 +71,13 @@ public sealed partial class App
         }
 
         _updating = true;
+        _turnedOff = false;
         _update.IsEnabled = false;
         try
         {
             await action();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_turnedOff)
         {
             // The user turned automatic updates off.
         }
@@ -87,6 +89,12 @@ public sealed partial class App
         }
         finally
         {
+            // Turned off while this ran: drop what is downloaded so it isn't installed on the next start.
+            if (_turnedOff && !AutoUpdateEnabled())
+            {
+                DiscardDownload();
+            }
+
             _updating = false;
             _update.IsEnabled = true;
             MarkUpdate();
@@ -109,8 +117,6 @@ public sealed partial class App
             return;
         }
 
-        // Only a check that got an answer counts, so an offline start is retried.
-        _lastUpdateCheck = DateTime.UtcNow;
         if (_newVersion is null)
         {
             if (asked)
@@ -123,6 +129,15 @@ public sealed partial class App
         {
             await DownloadAsync(_newVersion);
         }
+
+        // Only a check that got through counts, so an offline start or a dropped download is retried.
+        _lastUpdateCheck = DateTime.UtcNow;
+    }
+
+    private void DiscardDownload()
+    {
+        _updates!.Updater.Discard();
+        _stagedVersion = null;
     }
 
     private async Task DownloadAsync(string version)
@@ -196,11 +211,11 @@ public sealed partial class App
             if (settings.AutoUpdate)
             {
                 // Turned off: stop a download, and drop one already made so it isn't installed on the next start.
+                _turnedOff = true;
                 _download?.Cancel();
                 if (!_updating)
                 {
-                    _updates!.Updater.Discard();
-                    _stagedVersion = null;
+                    DiscardDownload();
                     MarkUpdate();
                 }
             }
