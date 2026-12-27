@@ -171,7 +171,7 @@ public sealed class WallpaperServiceTests : IDisposable
 
     [Theory]
     [InlineData(1206, 491, 3840, 2160, "b")]
-    [InlineData(1920, 1080, 3840, 2160, "b")]
+    [InlineData(1920, 1080, 3840, 2160, "a")] // today's picture only has to be Full HD
     [InlineData(1920, 1080, 800, 600, "a")]
     public async Task Small_pictures_give_way_to_larger_ones(int aWidth, int aHeight, int bWidth, int bHeight, string expected)
     {
@@ -190,6 +190,63 @@ public sealed class WallpaperServiceTests : IDisposable
         var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg"
             ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
             : FakeHandler.Image(), _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal("b", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task Todays_picture_is_tried_again_after_a_failed_download()
+    {
+        var down = true;
+        _daily.Photos = ["2", "1"];
+        var service = Create(r => down && r.RequestUri!.AbsolutePath == "/2.jpg"
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)
+            : FakeHandler.Image(), _daily);
+        await service.RefreshAsync();
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => service.RefreshAsync());
+        Assert.Equal("1", service.State.PhotoId);
+        Assert.Single(_setter.Applied);
+
+        down = false;
+        await service.RefreshAsync();
+
+        Assert.Equal("2", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task Todays_full_hd_picture_beats_an_older_larger_one()
+    {
+        _daily.Photos = ["a", "b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg" ? Png(1920, 1543 - 400) : Png(3840, 2160), _daily);
+
+        await service.RefreshAsync();
+
+        Assert.Equal("a", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task An_older_picture_is_not_brought_back_when_todays_is_too_small()
+    {
+        _daily.Photos = ["b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/b.jpg" ? Png(3840, 2160) : Png(800, 600), _daily);
+        await service.RefreshAsync();
+
+        _daily.Photos = ["c", "b"];
+        await service.RefreshAsync();
+
+        Assert.Single(_setter.Applied);
+        Assert.Equal("c", service.State.NewestSeenId);
+    }
+
+    [Theory]
+    [InlineData(3000, 4500)]
+    [InlineData(9000, 2000)]
+    public async Task Tall_and_very_wide_pictures_are_passed_over(int width, int height)
+    {
+        _daily.Photos = ["a", "b"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/a.jpg" ? Png(width, height) : Png(3840, 2160), _daily);
 
         await service.RefreshAsync();
 

@@ -58,7 +58,8 @@ public sealed class CommonsSource(HttpClient http) : IPhotoSource
 
     // The original when it is bigger than the 3840-wide copy and not enormous to download.
     private static Uri? Best(JsonElement info, int width) =>
-        width > 3840 && Json.Child(info, "size").TryGetNumber(out var bytes) && bytes <= 40_000_000 &&
+        width > 3840 && Json.Child(info, "size").TryGetNumber(out var bytes) && bytes <= 15_000_000 &&
+        Json.Child(info, "height").TryGetNumber(out var height) && (long)width * height <= 50_000_000 &&
         Json.Https(Json.Text(info, "url"), "wikimedia.org") is { } original
             ? original
             : Json.Https(Json.Text(info, "thumburl"), "wikimedia.org");

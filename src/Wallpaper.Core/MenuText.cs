@@ -7,10 +7,9 @@ public static class MenuText
     {
         var lines = new List<string>();
         var line = "";
-        foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).SelectMany(w => Pieces(w, width)))
         {
-            var next = word.Length > width ? word[..width] : word;
-            if (line.Length > 0 && line.Length + 1 + next.Length > width)
+            if (line.Length > 0 && line.Length + 1 + word.Length > width)
             {
                 lines.Add(line);
                 if (lines.Count == maxLines)
@@ -22,7 +21,7 @@ public static class MenuText
                 line = "";
             }
 
-            line = line.Length == 0 ? next : line + " " + next;
+            line = line.Length == 0 ? word : line + " " + word;
         }
 
         if (line.Length > 0)
@@ -31,5 +30,20 @@ public static class MenuText
         }
 
         return lines;
+    }
+
+    // Text without spaces, as in Japanese or Chinese, is cut into line-sized pieces.
+    private static IEnumerable<string> Pieces(string word, int width)
+    {
+        var start = 0;
+        while (word.Length - start > width)
+        {
+            // Never between the two halves of one character.
+            var length = char.IsHighSurrogate(word[start + width - 1]) ? width - 1 : width;
+            yield return word.Substring(start, length);
+            start += length;
+        }
+
+        yield return word[start..];
     }
 }

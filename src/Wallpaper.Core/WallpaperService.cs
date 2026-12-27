@@ -10,7 +10,10 @@ public sealed class WallpaperService
     private const int Attempts = 6;
 
     // Pictures found to be too small, so they aren't downloaded again while the app runs.
-    private readonly HashSet<string> _tooSmall = [];
+    private readonly HashSet<string> _unfit = [];
+
+    // Downloads that failed. They are tried after everything else, not dropped: the cause may pass.
+    private readonly HashSet<string> _failed = [];
 
     private readonly HttpClient _http;
     private readonly IWallpaperSetter _setter;
@@ -61,7 +64,11 @@ public sealed class WallpaperService
             // Ids of a daily publisher are dates, so a stale copy of its list changes nothing.
             if (!sameSource || string.CompareOrdinal(photos[0].Id, state.NewestSeenId) > 0)
             {
-                await ApplyAsync(source, photos, photos[0].Id, cancellationToken);
+                // Today's picture, or else one not shown before, so an older one isn't brought back day after day.
+                var fresh = sameSource
+                    ? photos.Where((p, i) => i == 0 || !state.History.Contains(Key(source, p)))
+                    : photos;
+                await ApplyAsync(source, fresh, photos[0].Id, cancellationToken, daily: true);
             }
         }
         else
@@ -181,35 +188,48 @@ public sealed class WallpaperService
         return file.Exists ? $"|{file.LastWriteTimeUtc.Ticks}|{file.Length}" : "";
     }
 
-    // Takes the first candidate that downloads and is large enough, so one bad picture doesn't block the rest.
-    private async Task ApplyAsync(IPhotoSource source, IEnumerable<Photo> candidates, string? newestSeen, CancellationToken cancellationToken)
+    // Takes the first candidate that downloads and suits a desktop, so one bad picture doesn't block the rest.
+    private async Task ApplyAsync(IPhotoSource source, IEnumerable<Photo> candidates, string? newestSeen,
+        CancellationToken cancellationToken, bool daily = false)
     {
         (Photo Photo, string Path, long Pixels)? smaller = null;
         Exception? failure = null;
-        foreach (var photo in candidates.Where(p => !_tooSmall.Contains(Key(source, p))).Take(Attempts))
+        var first = true;
+        var missedNewest = false;
+        foreach (var photo in candidates.Where(p => !_unfit.Contains(Key(source, p)))
+            .OrderBy(p => _failed.Contains(Key(source, p)) && !daily).Take(Attempts))
         {
+            var newest = daily && first;
+            first = false;
             string path;
+            (int Width, int Height)? size;
             try
             {
                 path = await FetchImageAsync(source, photo, cancellationToken);
+                size = source.SkipsSmallPictures ? ImageSize.Read(path) : null;
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested &&
-                e is SourceException or HttpRequestException or IOException or OperationCanceledException)
+                e is SourceException or HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
             {
+                _failed.Add(Key(source, photo));
+                missedNewest |= newest;
                 failure = e;
                 continue;
             }
 
-            if (!source.SkipsSmallPictures || ImageSize.Read(path) is not var (width, height) || (width >= 2560 && height >= 1440))
+            _failed.Remove(Key(source, photo));
+            var shaped = size is var (w, h) && w >= h && w <= h * 2.5;
+            var fullHd = shaped && size is { Width: >= 1920, Height: >= 1080 };
+            if (!source.SkipsSmallPictures || (fullHd && (newest || size is { Width: >= 2560, Height: >= 1440 })))
             {
-                await ShowAsync(source, photo, path, newestSeen, cancellationToken);
+                await FinishAsync(photo, path);
                 return;
             }
 
             // Full HD will do if nothing better turns up.
-            var pixels = (long)width * height;
-            if (width >= 1920 && height >= 1080)
+            if (fullHd)
             {
+                var pixels = (long)size!.Value.Width * size.Value.Height;
                 if (pixels > (smaller?.Pixels ?? 0))
                 {
                     smaller = (photo, path, pixels);
@@ -217,14 +237,14 @@ public sealed class WallpaperService
             }
             else
             {
-                _tooSmall.Add(Key(source, photo));
-                File.Delete(path);
+                _unfit.Add(Key(source, photo));
+                Discard(path);
             }
         }
 
         if (smaller is { } best)
         {
-            await ShowAsync(source, best.Photo, best.Path, newestSeen, cancellationToken);
+            await FinishAsync(best.Photo, best.Path);
             return;
         }
 
@@ -233,7 +253,42 @@ public sealed class WallpaperService
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         }
 
+        var state = State;
+        if (daily && state.SourceId == source.Id)
+        {
+            // Nothing new suits the screen: keep what is there, and count today's as seen.
+            (state with { NewestSeenId = newestSeen, ChangedOn = Today }).Save(_statePath);
+            return;
+        }
+
         throw new SourceException($"{source.Name} has no large enough picture right now.");
+
+        async Task FinishAsync(Photo photo, string path)
+        {
+            // If today's picture only failed to download, don't count it as seen, so it is tried again.
+            var seen = missedNewest ? (State.SourceId == source.Id ? State.NewestSeenId : null) ?? photo.Id : newestSeen;
+            if (missedNewest && State.SourceId == source.Id && State.PhotoId == photo.Id)
+            {
+                return;
+            }
+
+            await ShowAsync(source, photo, path, seen, cancellationToken);
+        }
+    }
+
+    // The picture on screen is never deleted, even if it wouldn't be chosen now.
+    private void Discard(string path)
+    {
+        try
+        {
+            if (Path.GetFileName(path) != State.FileName)
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private async Task<string> FetchImageAsync(IPhotoSource source, Photo photo, CancellationToken cancellationToken)
