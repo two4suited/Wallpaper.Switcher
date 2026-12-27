@@ -12,12 +12,12 @@ public sealed partial class App
     // What the open window was last saved or opened with, to tell what the user changed since.
     private Settings _shownSettings = new();
 
-    /// <summary>Opens the window, or brings it forward. A source can be preselected, with why it needs attention.</summary>
-    private void OpenSettings(string? source = null, string? why = null)
+    /// <summary>Opens the window, or brings it forward. It can say why it needs attention.</summary>
+    private void OpenSettings(string? why = null)
     {
         try
         {
-            if (source is not null)
+            if (why is not null)
             {
                 // Reopen, so the window shows what was asked for.
                 _settingsWindow?.Close();
@@ -38,9 +38,7 @@ public sealed partial class App
                 }
 
                 _shownSettings = shown;
-                var view = new SettingsView(
-                    source is null || shown.SourceIds.Contains(source, StringComparer.OrdinalIgnoreCase) ? shown : shown with { Source = $"{shown.Source},{source}" },
-                    [.. _service!.Sources.Select(s => (s.Id, s.Name))],
+                var view = new SettingsView(shown, [.. _service!.Sources.Select(s => (s.Id, s.Name))],
                     _startup.IsEnabled, _updates!.CanInstall, why ?? notice);
                 var startedAtLogin = view.StartAtLogin;
                 _settingsWindow = new SettingsWindow(view, (edited, startAtLogin) =>
@@ -96,7 +94,6 @@ public sealed partial class App
             _shownSettings = edited;
 
             // Act on what was saved first, so a failure to change start at login can't skip it.
-            MarkSource();
             if (before.AutoUpdate != after.AutoUpdate)
             {
                 ApplyAutoUpdate(after.AutoUpdate);

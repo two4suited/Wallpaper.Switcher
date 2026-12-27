@@ -37,7 +37,7 @@ public static class SettingsForm
         CleanupDays = edited.CleanupDays != shown.CleanupDays ? edited.CleanupDays : current.CleanupDays,
     };
 
-    // Source by source, so one ticked in the menu meanwhile isn't lost by ticking another in the window.
+    // Source by source, so one added to the file meanwhile isn't lost by ticking another in the window.
     private static string MergeSources(Settings current, Settings shown, Settings edited)
     {
         var added = edited.SourceIds.Except(shown.SourceIds, StringComparer.OrdinalIgnoreCase).ToList();

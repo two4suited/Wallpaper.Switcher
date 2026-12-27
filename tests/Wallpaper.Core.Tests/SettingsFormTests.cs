@@ -56,7 +56,7 @@ public sealed class SettingsFormTests : IDisposable
     }
 
     [Fact]
-    public void Merging_keeps_a_source_ticked_in_the_menu_meanwhile()
+    public void Merging_keeps_a_source_added_meanwhile()
     {
         var shown = new Settings { Source = "bing" };
 

@@ -86,7 +86,7 @@ public sealed class WallpaperServiceTests : IDisposable
         var service = Create();
         File.WriteAllText(service.SettingsPath, "{ nope");
 
-        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => service.ToggleSourceAsync("pool"));
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => service.RefreshAsync());
 
         Assert.Equal("{ nope", File.ReadAllText(service.SettingsPath));
     }
@@ -218,32 +218,15 @@ public sealed class WallpaperServiceTests : IDisposable
         var service = Create();
         new Settings { Source = "daily" }.Save(service.SettingsPath);
         await service.RefreshAsync();
-        await service.ToggleSourceAsync("pool");
+        new Settings { Source = "daily,pool" }.Save(service.SettingsPath);
+        await service.NextAsync();
         await service.NextAsync();
         Assert.Equal("20261225", service.State.PhotoId);
 
-        await service.ToggleSourceAsync("pool");
-
-        Assert.Equal("20261225", service.State.PhotoId);
-    }
-
-    [Fact]
-    public async Task Sources_are_added_and_removed_but_never_all()
-    {
-        var service = Create();
         new Settings { Source = "daily" }.Save(service.SettingsPath);
         await service.RefreshAsync();
 
-        await service.ToggleSourceAsync("pool");
-        Assert.Equal("daily,pool", Settings.Load(service.SettingsPath).Source);
-        Assert.Equal("pool", service.State.SourceId);
-
-        await service.ToggleSourceAsync("pool");
-        Assert.Equal("daily", Settings.Load(service.SettingsPath).Source);
-        Assert.Equal("daily", service.State.SourceId);
-
-        await service.ToggleSourceAsync("daily");
-        Assert.Equal("daily", Settings.Load(service.SettingsPath).Source);
+        Assert.Equal("20261225", service.State.PhotoId);
     }
 
     [Fact]

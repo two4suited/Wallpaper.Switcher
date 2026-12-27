@@ -143,41 +143,6 @@ public sealed partial class WallpaperService
     }, cancellationToken);
 
     /// <summary>
-    /// Adds a source to those taking turns, and shows one of its photos, or removes it. The last one stays.
-    /// </summary>
-    public async Task ToggleSourceAsync(string id, CancellationToken cancellationToken = default)
-    {
-        var source = Find(id);
-        var added = false;
-        await Locked(async () =>
-        {
-            var settings = Settings.Load(SettingsPath);
-            var chosen = Selected(settings).ToList();
-            added = !chosen.Remove(source);
-            if (added)
-            {
-                chosen.Add(source);
-            }
-            else if (chosen.Count == 0)
-            {
-                return;
-            }
-
-            settings = settings with { Source = string.Join(',', Sources.Where(chosen.Contains).Select(s => s.Id)) };
-            settings.Save(SettingsPath);
-            if (added)
-            {
-                await TakeTurnAsync([source], settings, cancellationToken);
-            }
-        }, cancellationToken);
-
-        if (!added)
-        {
-            await RefreshAsync(cancellationToken);
-        }
-    }
-
-    /// <summary>
     /// Changes the saved settings without overlapping a wallpaper change. A file that can't be read is kept as a
     /// .bak copy and replaced.
     /// </summary>
@@ -220,9 +185,6 @@ public sealed partial class WallpaperService
         File.Copy(Path.Combine(_cacheFolder, name), target, overwrite: true);
         return target;
     }
-
-    private IPhotoSource Find(string id) =>
-        Sources.FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ?? Sources[0];
 
     // In the order the sources are listed. Names nobody knows are ignored.
     private IReadOnlyList<IPhotoSource> Selected(Settings settings)

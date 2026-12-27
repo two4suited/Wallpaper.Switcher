@@ -140,6 +140,18 @@ internal sealed class SettingsWindow : Window
             Children = { cancel, apply },
         };
 
+        // The key is only of use to the Park Service, so it is only shown while that is ticked.
+        var key = new StackPanel
+        {
+            Spacing = 6,
+            Children = { Label("National Park Service key"), Beside(_npsKey, showKey), getKey },
+        };
+        if (_sources.Find(s => s.Id == "nps").Box is { } nps)
+        {
+            key.IsVisible = nps.IsChecked == true;
+            nps.IsCheckedChanged += (_, _) => key.IsVisible = nps.IsChecked == true;
+        }
+
         Content = new StackPanel
         {
             Margin = new Thickness(20),
@@ -148,7 +160,7 @@ internal sealed class SettingsWindow : Window
             {
                 Label("Photo sources (several take turns)"), _sourceGrid,
                 Label("Picture size"), _fill,
-                Label("National Park Service key"), Beside(_npsKey, showKey), getKey,
+                key,
                 Label("Photo folder"), Beside(_folder, browse),
                 _startAtLogin, _autoUpdate,
                 Label("Downloaded pictures"), _cleanup,

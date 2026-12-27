@@ -20,7 +20,6 @@ public sealed partial class App : Application
     private readonly NativeMenuItem[] _description =
         [.. Enumerable.Range(0, 4).Select(_ => new NativeMenuItem { IsEnabled = false, IsVisible = false })];
     private readonly NativeMenuItem _credit = new() { Header = "", IsEnabled = false, IsVisible = false };
-    private readonly Dictionary<string, NativeMenuItem> _sourceItems = [];
     private readonly NativeMenuItem _startAtLogin = new() { Header = StartAtLoginText };
     private readonly IStartupRegistration _startup = StartupRegistrations.ForCurrentPlatform();
     private WallpaperService? _service;
@@ -77,7 +76,7 @@ public sealed partial class App : Application
         var next = new NativeMenuItem { Header = "Next wallpaper" };
         next.Click += async (_, _) =>
         {
-            if (!AskForMissingKey(null))
+            if (!AskForMissingKey())
             {
                 await ChangeAsync("Next wallpaper", s => s.NextAsync());
             }
@@ -88,25 +87,8 @@ public sealed partial class App : Application
 
         _info.Click += (_, _) => OpenInfo();
 
-        var sources = new NativeMenu();
-        foreach (var source in _service!.Sources)
-        {
-            var item = new NativeMenuItem { Header = source.Name };
-            item.Click += async (_, _) =>
-            {
-                if (!AskForMissingKey(source.Id))
-                {
-                    await ChangeAsync("Source " + source.Id, s => s.ToggleSourceAsync(source.Id));
-                }
-            };
-            _sourceItems.Add(source.Id, item);
-            sources.Items.Add(item);
-        }
-
-        var sourceMenu = new NativeMenuItem { Header = "Sources", Menu = sources };
         var settings = new NativeMenuItem { Header = "Settings..." };
         settings.Click += (_, _) => OpenSettings();
-        MarkSource();
 
         _startAtLogin.Click += (_, _) => ToggleStartAtLogin();
         MarkStartAtLogin();
@@ -116,10 +98,10 @@ public sealed partial class App : Application
         var quit = new NativeMenuItem { Header = "Quit" };
         quit.Click += (_, _) => desktop.Shutdown();
 
-        _blockedWhileInstalling.AddRange([next, sourceMenu, settings, _startAtLogin, _autoUpdate]);
+        _blockedWhileInstalling.AddRange([next, settings, _startAtLogin, _autoUpdate]);
 
         var menu = new NativeMenu();
-        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
+        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
         {
             menu.Items.Add(item);
         }
@@ -129,14 +111,13 @@ public sealed partial class App : Application
     }
 
     // The Park Service needs a key. Failing in a line of a closed menu looks like nothing happened, so ask for it.
-    private bool AskForMissingKey(string? source)
+    private bool AskForMissingKey()
     {
         try
         {
             var settings = Settings.Load(_service!.SettingsPath);
-            // Ask when it is being added, or is all there is; among others it is simply skipped.
-            var concerns = source is null ? settings.SourceIds is [var only] && only.Equals("nps", StringComparison.OrdinalIgnoreCase)
-                : source == "nps" && !settings.SourceIds.Contains("nps", StringComparer.OrdinalIgnoreCase);
+            // Ask only when it is all there is; among others it is simply skipped.
+            var concerns = settings.SourceIds is [var only] && only.Equals("nps", StringComparison.OrdinalIgnoreCase);
             if (!concerns || !string.IsNullOrWhiteSpace(settings.NpsApiKey))
             {
                 return false;
@@ -149,7 +130,7 @@ public sealed partial class App : Application
         }
 
         Trace.TraceInformation("The National Park Service has no key; opening Settings");
-        OpenSettings("nps", "Enter a National Park Service key, or choose another source.");
+        OpenSettings("Enter a National Park Service key, or choose another source.");
         return true;
     }
 
@@ -197,31 +178,26 @@ public sealed partial class App : Application
         {
             // A tray app has nowhere else to report this, and the next tick tries again.
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't update the wallpaper";
+            _status.Header = SettingsReadable() ? "Couldn't update the wallpaper" : "The settings file can't be read";
         }
         finally
         {
             _changes--;
         }
-
-        MarkSource();
     }
 
-    private void MarkSource()
+    // Named apart from other failures, since Settings can repair it.
+    private bool SettingsReadable()
     {
         try
         {
-            var selected = Settings.Load(_service!.SettingsPath).SourceIds;
-            foreach (var source in _service.Sources)
-            {
-                var mark = selected.Contains(source.Id, StringComparer.OrdinalIgnoreCase) ? "\u2713 " : "";
-                _sourceItems[source.Id].Header = mark + source.Name;
-            }
+            Settings.Load(_service!.SettingsPath);
+            return true;
         }
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "The settings file can't be read";
+            return false;
         }
     }
 
