@@ -3,24 +3,15 @@ using Wallpaper.Core;
 
 namespace Wallpaper.Core.Tests;
 
-/// <summary>Skipped unless LIVE_TESTS is set, so it doesn't count as a pass.</summary>
-public sealed class LiveTheoryAttribute : TheoryAttribute
-{
-    public LiveTheoryAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("LIVE_TESTS") != "1")
-        {
-            Skip = "Set LIVE_TESTS=1 to call the real services.";
-        }
-    }
-}
-
 /// <summary>Calls the real services. An outage skips the test; a wrong answer fails it.</summary>
 public class LiveSourceTests
 {
     private const int Attempts = 3;
 
-    [LiveTheory]
+    // Skipped rather than passed when the services aren't being called.
+    public static bool Enabled => Environment.GetEnvironmentVariable("LIVE_TESTS") == "1";
+
+    [Theory(Skip = "Set LIVE_TESTS=1 to call the real services.", SkipUnless = nameof(Enabled))]
     [InlineData("bing")]
     [InlineData("commons")]
     [InlineData("nasa")]
@@ -51,7 +42,7 @@ public class LiveSourceTests
             {
                 if (attempt == Attempts)
                 {
-                    throw Xunit.Sdk.SkipException.ForSkip($"{source.Name} is unavailable: {e.Message}");
+                    Assert.Skip($"{source.Name} is unavailable: {e.Message}");
                 }
 
                 await Task.Delay(TimeSpan.FromSeconds(5 * attempt));
