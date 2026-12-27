@@ -26,7 +26,8 @@ case $rid in
     ;;
   osx-*)
     app="$work/Wallpaper Switcher.app"
-    mkdir -p "$app/Contents/MacOS"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    cp "$root/packaging/AppIcon.icns" "$app/Contents/Resources/"
     cp -R "$work/publish/." "$app/Contents/MacOS/"
     sed "s/@VERSION@/$version/g" "$root/packaging/Info.plist" > "$app/Contents/Info.plist"
     # Ad-hoc only: enough for the app to run, not enough to satisfy Gatekeeper.

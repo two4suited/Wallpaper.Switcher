@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- macOS kills an executable whose name ends in ".App", so don't use the project's name. -->
     <AssemblyName>WallpaperSwitcher</AssemblyName>
   </PropertyGroup>
