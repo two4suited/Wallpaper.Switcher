@@ -208,27 +208,35 @@ public sealed partial class App
         {
             var settings = Settings.Load(_service!.SettingsPath);
             (settings with { AutoUpdate = !settings.AutoUpdate }).Save(_service.SettingsPath);
-            if (settings.AutoUpdate)
-            {
-                // Turned off: stop a download, and drop one already made so it isn't installed on the next start.
-                _turnedOff = true;
-                _download?.Cancel();
-                if (!_updating)
-                {
-                    DiscardDownload();
-                    MarkUpdate();
-                }
-            }
-            else
-            {
-                _lastUpdateCheck = default;
-                _ = CheckForUpdateDailyAsync();
-            }
+            ApplyAutoUpdate(!settings.AutoUpdate);
         }
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
             _status.Header = "Couldn't change the update setting";
+        }
+
+        MarkAutoUpdate();
+    }
+
+    // Acts on a changed setting, wherever it was changed.
+    private void ApplyAutoUpdate(bool enabled)
+    {
+        if (!enabled)
+        {
+            // Stop a download, and drop one already made so it isn't installed on the next start.
+            _turnedOff = true;
+            _download?.Cancel();
+            if (!_updating)
+            {
+                DiscardDownload();
+                MarkUpdate();
+            }
+        }
+        else
+        {
+            _lastUpdateCheck = default;
+            _ = CheckForUpdateDailyAsync();
         }
 
         MarkAutoUpdate();

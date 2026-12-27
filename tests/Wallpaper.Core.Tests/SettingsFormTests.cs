@@ -1,0 +1,48 @@
+using Wallpaper.Core;
+
+namespace Wallpaper.Core.Tests;
+
+public sealed class SettingsFormTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory().FullName;
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    [Fact]
+    public void Accepts_the_defaults_and_an_existing_folder()
+    {
+        Assert.Null(SettingsForm.Problem(new Settings()));
+        Assert.Null(SettingsForm.Problem(new Settings { PhotoFolder = _root }));
+    }
+
+    [Theory]
+    [InlineData("bing", "", "relative/folder")]
+    [InlineData("bing", "", "/no/such/folder/here")]
+    [InlineData("nps", " ", "")]
+    public void Explains_what_is_wrong(string source, string key, string folder) =>
+        Assert.NotNull(SettingsForm.Problem(new Settings { Source = source, NpsApiKey = key, PhotoFolder = folder }));
+
+    [Fact]
+    public void Saves_only_what_was_changed_in_the_window()
+    {
+        var shown = new Settings();
+        var current = shown with { Source = "commons" };
+
+        var merged = SettingsForm.Merge(current, shown, shown with { NpsApiKey = " k " });
+
+        Assert.Equal("commons", merged.Source);
+        Assert.Equal("k", merged.NpsApiKey);
+    }
+
+    [Fact]
+    public async Task Replacing_an_unreadable_file_keeps_a_copy()
+    {
+        var service = new WallpaperService(new HttpClient(), new FakeSetter(), [new FakeSource("pool", false, "a")], _root, _root);
+        File.WriteAllText(service.SettingsPath, "{ nope");
+
+        await service.UpdateSettingsAsync(s => s with { NpsApiKey = "k" });
+
+        Assert.Equal("{ nope", File.ReadAllText(service.SettingsPath + ".bak"));
+        Assert.Equal("k", Settings.Load(service.SettingsPath).NpsApiKey);
+    }
+}

@@ -25,7 +25,7 @@ Needs the .NET 11 SDK.
 dotnet run --project src/Wallpaper.App
 ```
 
-The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Photo info**, **Source**, **Open settings file**, **Start at login** and **Quit**. Only one copy runs at a time.
+The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Photo info**, **Source**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
 
 The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep.
 
@@ -62,18 +62,13 @@ Turn it off before deleting the app.
 | --- | --- |
 | Bing daily image (default) | None. The feed is unofficial. |
 | Wikimedia Commons featured landscapes | None |
-| National Park Service | Free key from [nps.gov](https://www.nps.gov/subjects/developer/get-started.htm), saved as `NpsApiKey` |
+| National Park Service | Free key from [nps.gov](https://www.nps.gov/subjects/developer/get-started.htm), entered in Settings |
 | NASA picture of the day | None. Reads NASA's Astronomy Picture of the Day feed. |
-| My photo folder | Put JPG or PNG files in `Pictures/Wallpaper.Switcher Photos`, or set `PhotoFolder` to a full path |
+| My photo folder | Put JPG or PNG files in `Pictures/Wallpaper.Switcher Photos`, or choose a folder in Settings |
 
-**Open settings file** shows where the settings are kept. Keys stay in that local file; never commit them. In JSON, write Windows paths with doubled backslashes, or start a path with `~/`:
+**Settings...** in the menu sets the source, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
 
-```json
-{
-  "Source": "folder",
-  "PhotoFolder": "C:\\Users\\me\\Pictures"
-}
-```
+If something doesn't work, `log.txt` records what happened. It is in `~/Library/Application Support/Wallpaper.Switcher` on macOS and `%LOCALAPPDATA%\Wallpaper.Switcher` on Windows.
 
 If a source is down, the current wallpaper stays and the app tries again every 30 minutes. It does not switch to another source.
 

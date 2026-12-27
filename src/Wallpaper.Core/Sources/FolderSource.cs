@@ -19,6 +19,18 @@ public sealed class FolderSource(string defaultFolder) : IPhotoSource
         return photos.Count > 0 ? Task.FromResult(photos) : throw new SourceException("Your photo folder has no JPG or PNG files.");
     }
 
+    /// <summary>The setting with a leading ~ expanded, or "" if it isn't a full path.</summary>
+    internal static string FullPath(string setting)
+    {
+        var folder = setting.Trim();
+        if (folder == "~" || folder.StartsWith("~/", StringComparison.Ordinal))
+        {
+            folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + folder[1..];
+        }
+
+        return Path.IsPathFullyQualified(folder) ? folder : "";
+    }
+
     // Only the default folder is created; a mistyped one of the user's own is reported instead.
     private string Resolve(string setting)
     {
@@ -28,13 +40,8 @@ public sealed class FolderSource(string defaultFolder) : IPhotoSource
             return defaultFolder;
         }
 
-        var folder = setting.Trim();
-        if (folder == "~" || folder.StartsWith("~/", StringComparison.Ordinal))
-        {
-            folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + folder[1..];
-        }
-
-        return Path.IsPathFullyQualified(folder) && Directory.Exists(folder)
+        var folder = FullPath(setting);
+        return Directory.Exists(folder)
             ? folder
             : throw new SourceException("PhotoFolder in settings is not an existing full path.");
     }
