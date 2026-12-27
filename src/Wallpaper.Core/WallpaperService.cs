@@ -256,12 +256,14 @@ public sealed partial class WallpaperService
                     ? photos.OrderBy(p => history.LastIndexOf(Key(source, p))).ToList()
                     : InOrder(source, photos, State);
                 var today = source.PublishesDaily && !history.Contains(Key(source, photos[0]));
-                await ApplyAsync(source, candidates, null, cancellationToken, today);
+                // Remembered, so that leaving only this source doesn't show its newest again.
+                var newest = source.PublishesDaily ? photos[0].Id : null;
+                await ApplyAsync(source, candidates, newest, cancellationToken, today);
                 return;
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested && e is SourceException
                 or HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException
-                or System.Text.Json.JsonException)
+                or System.Text.Json.JsonException or System.Xml.XmlException)
             {
                 System.Diagnostics.Trace.TraceError($"{source.Name}: {e.Message}");
                 failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);

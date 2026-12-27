@@ -201,6 +201,33 @@ public sealed class WallpaperServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_feed_that_cannot_be_read_is_skipped()
+    {
+        var service = Create();
+        _daily.Error = new System.Xml.XmlException("not a feed");
+        new Settings { Source = "daily,pool" }.Save(service.SettingsPath);
+
+        await service.RefreshAsync();
+
+        Assert.Equal("pool", service.State.SourceId);
+    }
+
+    [Fact]
+    public async Task Leaving_one_daily_source_does_not_bring_back_a_seen_picture()
+    {
+        var service = Create();
+        new Settings { Source = "daily" }.Save(service.SettingsPath);
+        await service.RefreshAsync();
+        await service.ToggleSourceAsync("pool");
+        await service.NextAsync();
+        Assert.Equal("20261225", service.State.PhotoId);
+
+        await service.ToggleSourceAsync("pool");
+
+        Assert.Equal("20261225", service.State.PhotoId);
+    }
+
+    [Fact]
     public async Task Sources_are_added_and_removed_but_never_all()
     {
         var service = Create();

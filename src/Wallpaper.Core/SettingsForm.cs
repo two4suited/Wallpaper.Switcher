@@ -29,11 +29,26 @@ public static class SettingsForm
     /// </summary>
     public static Settings Merge(Settings current, Settings shown, Settings edited) => current with
     {
-        Source = edited.Source != shown.Source ? edited.Source : current.Source,
+        Source = MergeSources(current, shown, edited),
         NpsApiKey = edited.NpsApiKey != shown.NpsApiKey ? edited.NpsApiKey.Trim() : current.NpsApiKey,
         PhotoFolder = edited.PhotoFolder != shown.PhotoFolder ? edited.PhotoFolder.Trim() : current.PhotoFolder,
         AutoUpdate = edited.AutoUpdate != shown.AutoUpdate ? edited.AutoUpdate : current.AutoUpdate,
         FillScreen = edited.FillScreen != shown.FillScreen ? edited.FillScreen : current.FillScreen,
         CleanupDays = edited.CleanupDays != shown.CleanupDays ? edited.CleanupDays : current.CleanupDays,
     };
+
+    // Source by source, so one ticked in the menu meanwhile isn't lost by ticking another in the window.
+    private static string MergeSources(Settings current, Settings shown, Settings edited)
+    {
+        var added = edited.SourceIds.Except(shown.SourceIds, StringComparer.OrdinalIgnoreCase).ToList();
+        var removed = shown.SourceIds.Except(edited.SourceIds, StringComparer.OrdinalIgnoreCase).ToList();
+        if (added.Count == 0 && removed.Count == 0)
+        {
+            return current.Source;
+        }
+
+        var merged = current.SourceIds.Except(removed, StringComparer.OrdinalIgnoreCase)
+            .Union(added, StringComparer.OrdinalIgnoreCase).ToList();
+        return merged.Count > 0 ? string.Join(',', merged) : edited.Source;
+    }
 }

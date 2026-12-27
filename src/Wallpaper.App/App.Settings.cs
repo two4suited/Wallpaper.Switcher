@@ -39,7 +39,7 @@ public sealed partial class App
 
                 _shownSettings = shown;
                 var view = new SettingsView(
-                    source is null || shown.SourceIds.Contains(source) ? shown : shown with { Source = $"{shown.Source},{source}" },
+                    source is null || shown.SourceIds.Contains(source, StringComparer.OrdinalIgnoreCase) ? shown : shown with { Source = $"{shown.Source},{source}" },
                     [.. _service!.Sources.Select(s => (s.Id, s.Name))],
                     _startup.IsEnabled, _updates!.CanInstall, why ?? notice);
                 var startedAtLogin = view.StartAtLogin;

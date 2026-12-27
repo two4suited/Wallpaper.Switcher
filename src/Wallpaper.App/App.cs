@@ -135,7 +135,8 @@ public sealed partial class App : Application
         {
             var settings = Settings.Load(_service!.SettingsPath);
             // Ask when it is being added, or is all there is; among others it is simply skipped.
-            var concerns = source is null ? settings.SourceIds is ["nps"] : source == "nps" && !settings.SourceIds.Contains("nps");
+            var concerns = source is null ? settings.SourceIds is [var only] && only.Equals("nps", StringComparison.OrdinalIgnoreCase)
+                : source == "nps" && !settings.SourceIds.Contains("nps", StringComparer.OrdinalIgnoreCase);
             if (!concerns || !string.IsNullOrWhiteSpace(settings.NpsApiKey))
             {
                 return false;

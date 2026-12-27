@@ -1,6 +1,6 @@
 # Wallpaper.Switcher
 
-A tray app that sets a new wallpaper of an interesting place every day, from the source you choose. Built with .NET and Avalonia for Windows and macOS.
+A tray app that sets a new wallpaper of an interesting place every day, from the sources you choose. Built with .NET and Avalonia for Windows and macOS.
 
 ## Install
 
