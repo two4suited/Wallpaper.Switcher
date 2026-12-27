@@ -103,19 +103,50 @@ public sealed class WallpaperServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Keeps_only_the_newest_downloads()
+    public async Task Pictures_not_shown_for_a_week_are_deleted_by_default()
     {
-        _pool.Photos = [.. Enumerable.Range(0, 20).Select(i => i.ToString())];
         var service = Create();
         await service.SelectSourceAsync("pool");
+        var old = _setter.Applied[^1];
+        _clock.Now = _clock.Now.AddDays(8);
 
-        for (var i = 0; i < 19; i++)
-        {
-            await service.NextAsync();
-        }
+        await service.RefreshAsync();
 
-        Assert.Equal(14, Directory.GetFiles(Path.Combine(_root, "images")).Length);
-        Assert.True(File.Exists(_setter.Applied[^1]));
+        Assert.False(File.Exists(old));
+        Assert.Equal([_setter.Applied[^1]], Directory.GetFiles(Path.Combine(_root, "images")));
+    }
+
+    [Fact]
+    public async Task Cleaning_up_spares_the_wallpaper_favorites_and_other_files()
+    {
+        var service = Create();
+        await service.SelectSourceAsync("pool");
+        var favorite = service.SaveFavorite()!;
+        var own = Path.Combine(_root, "favorites", "mine.jpg");
+        File.WriteAllText(own, "x");
+        await service.NextAsync();
+        var current = _setter.Applied[^1];
+
+        var found = await service.FindCleanupAsync(null);
+        Assert.Equal([_setter.Applied[0]], found.Files);
+        Assert.Equal(1, await service.DeleteAsync(found));
+        Assert.True(File.Exists(current) && File.Exists(favorite) && File.Exists(own));
+
+        var withFavorites = await service.FindCleanupAsync(null, favorites: true);
+        Assert.Equal([favorite], withFavorites.Files);
+    }
+
+    [Fact]
+    public async Task Keeping_pictures_keeps_them()
+    {
+        var service = Create();
+        new Settings { Source = "pool", CleanupDays = 0 }.Save(service.SettingsPath);
+        await service.RefreshAsync();
+        _clock.Now = _clock.Now.AddDays(40);
+
+        await service.RefreshAsync();
+
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(_root, "images")).Length);
     }
 
     private WallpaperService Create(Func<HttpRequestMessage, HttpResponseMessage> respond, IPhotoSource source) =>

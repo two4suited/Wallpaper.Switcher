@@ -42,7 +42,11 @@ public sealed partial class App
                     _startup.IsEnabled, _updates!.CanInstall, why ?? notice);
                 var startedAtLogin = view.StartAtLogin;
                 _settingsWindow = new SettingsWindow(view, (edited, startAtLogin) =>
-                    SaveSettingsAsync(edited, startAtLogin == startedAtLogin ? null : startAtLogin));
+                    SaveSettingsAsync(edited, startAtLogin == startedAtLogin ? null : startAtLogin),
+                    new PictureActions(
+                        (days, favorites) => _service!.FindCleanupAsync(days, favorites),
+                        cleanup => _service!.DeleteAsync(cleanup),
+                        OpenFavorites));
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();
             }
@@ -54,6 +58,24 @@ public sealed partial class App
         {
             Trace.TraceError(e.ToString());
             _status.Header = "Couldn't open the settings";
+        }
+    }
+
+    private void OpenFavorites()
+    {
+        try
+        {
+            Directory.CreateDirectory(_service!.FavoritesFolder);
+            var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "explorer.exe" : "/usr/bin/open")
+            {
+                ArgumentList = { _service.FavoritesFolder },
+            };
+            Process.Start(start)?.Dispose();
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            _status.Header = "Couldn't open the favorites folder";
         }
     }
 

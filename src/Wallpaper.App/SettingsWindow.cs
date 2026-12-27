@@ -15,6 +15,12 @@ internal sealed record SettingsView(
     bool CanUpdate,
     string? Notice);
 
+/// <summary>What the window can do with the picture files.</summary>
+internal sealed record PictureActions(
+    Func<int?, bool, Task<Cleanup>> Find,
+    Func<Cleanup, Task<int>> Delete,
+    Action OpenFavorites);
+
 internal sealed class SettingsWindow : Window
 {
     private readonly ComboBox _source = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -22,10 +28,20 @@ internal sealed class SettingsWindow : Window
     private readonly TextBox _folder = new() { PlaceholderText = "Pictures/Wallpaper.Switcher Photos" };
     private readonly CheckBox _autoUpdate = new() { Content = "Update automatically" };
     private readonly CheckBox _startAtLogin = new() { Content = "Start at login" };
+    private static readonly int[] CleanupChoices = [7, 30, 0];
+
+    private readonly ComboBox _cleanup = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        ItemsSource = new[] { "Delete after 7 days", "Delete after 30 days", "Keep them" },
+    };
+
+    private readonly CheckBox _favorites = new() { Content = "Delete saved favorites too" };
+    private readonly TextBlock _cleaned = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.OrangeRed };
 
     /// <param name="save">Saves the edited settings and returns what went wrong, or null.</param>
-    public SettingsWindow(SettingsView view, Func<Settings, bool, Task<string?>> save)
+    public SettingsWindow(SettingsView view, Func<Settings, bool, Task<string?>> save, PictureActions pictures)
     {
         Title = "Wallpaper Switcher Settings";
         Width = 480;
@@ -42,6 +58,7 @@ internal sealed class SettingsWindow : Window
         _autoUpdate.IsVisible = view.CanUpdate;
         _startAtLogin.IsChecked = view.StartAtLogin;
         _message.Text = view.Notice;
+        _cleanup.SelectedIndex = Math.Max(0, Array.IndexOf(CleanupChoices, settings.CleanupDays));
 
         var showKey = new CheckBox { Content = "Show" };
         showKey.IsCheckedChanged += (_, _) => _npsKey.PasswordChar = showKey.IsChecked == true ? '\0' : '\u2022';
@@ -68,6 +85,10 @@ internal sealed class SettingsWindow : Window
                 NpsApiKey = _npsKey.Text ?? "",
                 PhotoFolder = _folder.Text ?? "",
                 AutoUpdate = _autoUpdate.IsChecked == true,
+                // A number typed into the file by hand stays unless the choice is changed.
+                CleanupDays = _cleanup.SelectedIndex == Math.Max(0, Array.IndexOf(CleanupChoices, settings.CleanupDays))
+                    ? settings.CleanupDays
+                    : CleanupChoices[_cleanup.SelectedIndex],
             };
             apply.IsEnabled = false;
             _message.Text = await save(edited, _startAtLogin.IsChecked == true);
@@ -77,6 +98,17 @@ internal sealed class SettingsWindow : Window
                 Close();
             }
         };
+
+        var deleteRow = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var (label, days) in new (string, int?)[] { ("All but current", null), ("Older than 7 days", 7), ("Older than 30 days", 30) })
+        {
+            var button = new Button { Content = label, Margin = new Thickness(0, 0, 8, 4) };
+            button.Click += async (_, _) => await CleanUpAsync(pictures, days);
+            deleteRow.Children.Add(button);
+        }
+
+        var openFavorites = new Button { Content = "Open favorites folder" };
+        openFavorites.Click += (_, _) => pictures.OpenFavorites();
 
         var buttons = new StackPanel
         {
@@ -95,9 +127,71 @@ internal sealed class SettingsWindow : Window
                 Label("Photo source"), _source,
                 Label("National Park Service key"), Beside(_npsKey, showKey), getKey,
                 Label("Photo folder"), Beside(_folder, browse),
-                _startAtLogin, _autoUpdate, _message, buttons,
+                _startAtLogin, _autoUpdate,
+                Label("Downloaded pictures"), _cleanup,
+                Label("Delete now"), deleteRow, _favorites, _cleaned, openFavorites,
+                _message, buttons,
             },
         };
+    }
+
+    private async Task CleanUpAsync(PictureActions pictures, int? days)
+    {
+        try
+        {
+            var found = await pictures.Find(days, _favorites.IsChecked == true);
+            if (found.Files.Count == 0)
+            {
+                _cleaned.Text = "There is nothing to delete.";
+                return;
+            }
+
+            var what = $"{found.Files.Count} picture{(found.Files.Count == 1 ? "" : "s")} ({found.Bytes / 1_000_000.0:0.#} MB)";
+            var favorites = _favorites.IsChecked == true ? ", including favorites" : "";
+            if (await ConfirmAsync($"Delete {what}{favorites}? This can't be undone."))
+            {
+                var deleted = await pictures.Delete(found);
+                _cleaned.Text = $"Deleted {deleted} of {found.Files.Count}.";
+            }
+        }
+        catch (Exception e)
+        {
+            System.Diagnostics.Trace.TraceError(e.ToString());
+            _cleaned.Text = "Couldn't delete the pictures.";
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string question)
+    {
+        var dialog = new Window
+        {
+            Title = "Delete pictures",
+            Width = 380,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+
+        // Cancel is the default, so Enter doesn't delete.
+        var cancel = new Button { Content = "Cancel", IsCancel = true, IsDefault = true };
+        cancel.Click += (_, _) => dialog.Close(false);
+        var delete = new Button { Content = "Delete" };
+        delete.Click += (_, _) => dialog.Close(true);
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8,
+                    Children = { cancel, delete },
+                },
+            },
+        };
+        return await dialog.ShowDialog<bool>(this);
     }
 
     private static TextBlock Label(string text) => new() { Text = text, Margin = new Thickness(0, 6, 0, 0) };

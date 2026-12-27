@@ -22,6 +22,9 @@ public sealed record Settings
     /// <summary>Whether new versions are downloaded in the background.</summary>
     public bool AutoUpdate { get; init; } = true;
 
+    /// <summary>Downloaded pictures not shown for this many days are deleted; 0 keeps them.</summary>
+    public int CleanupDays { get; init; } = 7;
+
     /// <summary>Reads the file, or returns defaults if there is none. A broken file throws so it is never overwritten.</summary>
     public static Settings Load(string path) =>
         File.Exists(path) ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? new Settings() : new Settings();
