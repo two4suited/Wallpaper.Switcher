@@ -54,4 +54,20 @@ public sealed class SettingsFormTests : IDisposable
         Assert.True(SettingsForm.Merge(shown, shown, shown with { FillScreen = true }).FillScreen);
         Assert.True(SettingsForm.Merge(shown with { FillScreen = true }, shown, shown).FillScreen);
     }
+
+    [Fact]
+    public void Merging_keeps_a_source_ticked_in_the_menu_meanwhile()
+    {
+        var shown = new Settings { Source = "bing" };
+
+        var merged = SettingsForm.Merge(shown with { Source = "bing,eso" }, shown, shown with { Source = "bing,nasa" });
+
+        Assert.Equal("bing,eso,nasa", merged.Source);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("bing,nps")]
+    public void No_source_or_a_keyless_one_is_a_problem(string source) =>
+        Assert.NotNull(SettingsForm.Problem(new Settings { Source = source }));
 }

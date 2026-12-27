@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Wallpaper.Core;
 
@@ -13,7 +14,12 @@ public sealed record Settings
         AllowTrailingCommas = true,
     };
 
+    /// <summary>The chosen photo source, or several separated by commas, which take turns.</summary>
     public string Source { get; init; } = "bing";
+
+    [JsonIgnore]
+    public IReadOnlyList<string> SourceIds =>
+        (Source ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); // the file may say null
 
     public string NpsApiKey { get; init; } = "";
 

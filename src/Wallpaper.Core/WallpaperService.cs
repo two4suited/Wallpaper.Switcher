@@ -49,12 +49,25 @@ public sealed partial class WallpaperService
     public Task RefreshAsync(CancellationToken cancellationToken = default) => Locked(async () =>
     {
         var settings = Settings.Load(SettingsPath);
-        var source = Find(settings.Source);
+        var selected = Selected(settings);
         var state = State;
-        var sameSource = state.SourceId == source.Id;
 
         // Old pictures go even on a day when the wallpaper stays.
         Prune();
+
+        // Several sources take turns, one a day.
+        if (selected.Count > 1)
+        {
+            if (state.ChangedOn != Today || selected.All(s => s.Id != state.SourceId))
+            {
+                await TakeTurnAsync(InTurn(selected, state.SourceId), settings, cancellationToken);
+            }
+
+            return;
+        }
+
+        var source = selected[0];
+        var sameSource = state.SourceId == source.Id;
 
         // Only a daily publisher needs asking more than once a day.
         if (sameSource && state.ChangedOn == Today && !source.PublishesDaily)
@@ -85,8 +98,15 @@ public sealed partial class WallpaperService
     public Task NextAsync(CancellationToken cancellationToken = default) => Locked(async () =>
     {
         var settings = Settings.Load(SettingsPath);
-        var source = Find(settings.Source);
+        var selected = Selected(settings);
         var state = State;
+        if (selected.Count > 1)
+        {
+            await TakeTurnAsync(InTurn(selected, state.SourceId), settings, cancellationToken);
+            return;
+        }
+
+        var source = selected[0];
         var photos = await FetchAsync(source, settings, cancellationToken);
 
         if (!source.PublishesDaily)
@@ -122,15 +142,39 @@ public sealed partial class WallpaperService
         }
     }, cancellationToken);
 
-    /// <summary>Remembers the source and shows one of its photos.</summary>
-    public async Task SelectSourceAsync(string id, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Adds a source to those taking turns, and shows one of its photos, or removes it. The last one stays.
+    /// </summary>
+    public async Task ToggleSourceAsync(string id, CancellationToken cancellationToken = default)
     {
-        await Locked(() =>
+        var source = Find(id);
+        var added = false;
+        await Locked(async () =>
         {
-            (Settings.Load(SettingsPath) with { Source = Find(id).Id }).Save(SettingsPath);
-            return Task.CompletedTask;
+            var settings = Settings.Load(SettingsPath);
+            var chosen = Selected(settings).ToList();
+            added = !chosen.Remove(source);
+            if (added)
+            {
+                chosen.Add(source);
+            }
+            else if (chosen.Count == 0)
+            {
+                return;
+            }
+
+            settings = settings with { Source = string.Join(',', Sources.Where(chosen.Contains).Select(s => s.Id)) };
+            settings.Save(SettingsPath);
+            if (added)
+            {
+                await TakeTurnAsync([source], settings, cancellationToken);
+            }
         }, cancellationToken);
-        await RefreshAsync(cancellationToken);
+
+        if (!added)
+        {
+            await RefreshAsync(cancellationToken);
+        }
     }
 
     /// <summary>
@@ -179,6 +223,55 @@ public sealed partial class WallpaperService
 
     private IPhotoSource Find(string id) =>
         Sources.FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ?? Sources[0];
+
+    // In the order the sources are listed. Names nobody knows are ignored.
+    private IReadOnlyList<IPhotoSource> Selected(Settings settings)
+    {
+        var ids = settings.SourceIds;
+        var chosen = Sources.Where(s => ids.Contains(s.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+        return chosen.Count > 0 ? chosen : [Sources[0]];
+    }
+
+    // Starting with the one listed after the source on screen.
+    private IEnumerable<IPhotoSource> InTurn(IReadOnlyList<IPhotoSource> selected, string? last)
+    {
+        var all = Sources.ToList();
+        var after = all.FindIndex(s => s.Id == last);
+        return selected.OrderBy(s => (all.IndexOf(s) - after - 1 + all.Count) % all.Count);
+    }
+
+    // Shows a picture from the first of these that has one, so one that is down or unset doesn't stop the rest.
+    private async Task TakeTurnAsync(IEnumerable<IPhotoSource> turn, Settings settings, CancellationToken cancellationToken)
+    {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+        foreach (var source in turn)
+        {
+            try
+            {
+                var photos = await FetchAsync(source, settings, cancellationToken);
+                var history = State.History.ToList();
+
+                // A daily publisher offers its newest unseen picture; the others, any unseen one.
+                var candidates = source.PublishesDaily
+                    ? photos.OrderBy(p => history.LastIndexOf(Key(source, p))).ToList()
+                    : InOrder(source, photos, State);
+                var today = source.PublishesDaily && !history.Contains(Key(source, photos[0]));
+                // Remembered, so that leaving only this source doesn't show its newest again.
+                var newest = source.PublishesDaily ? photos[0].Id : null;
+                await ApplyAsync(source, candidates, newest, cancellationToken, today);
+                return;
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested && e is SourceException
+                or HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException
+                or System.Text.Json.JsonException or System.Xml.XmlException)
+            {
+                System.Diagnostics.Trace.TraceError($"{source.Name}: {e.Message}");
+                failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+            }
+        }
+
+        failure?.Throw();
+    }
 
     private static async Task<IReadOnlyList<Photo>> FetchAsync(IPhotoSource source, Settings settings, CancellationToken cancellationToken)
     {

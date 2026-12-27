@@ -29,10 +29,16 @@ internal sealed class FakeSource(string id, bool daily, params string[] photos) 
     public bool PublishesDaily => daily;
     public string[] Photos { get; set; } = photos;
     public int Fetches { get; private set; }
+    public Exception? Error { get; set; }
 
     public Task<IReadOnlyList<Photo>> GetPhotosAsync(Settings settings, CancellationToken cancellationToken = default)
     {
         Fetches++;
+        if (Error is not null)
+        {
+            throw Error;
+        }
+
         return Task.FromResult<IReadOnlyList<Photo>>(
             [.. Photos.Select(p => new Photo(p, "Title " + p, "Someone", new Uri($"https://example.com/{p}.jpg")))]);
     }

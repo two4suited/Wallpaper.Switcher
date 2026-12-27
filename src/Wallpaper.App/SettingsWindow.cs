@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -23,7 +24,8 @@ internal sealed record PictureActions(
 
 internal sealed class SettingsWindow : Window
 {
-    private readonly ComboBox _source = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly List<(string Id, CheckBox Box)> _sources = [];
+    private readonly UniformGrid _sourceGrid = new() { Columns = 2 };
     private readonly ComboBox _fill = new()
     {
         ItemsSource = new[] { "Fit the whole picture", "Fill the screen (crops the edges)" },
@@ -52,8 +54,20 @@ internal sealed class SettingsWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         var settings = view.Settings;
-        _source.ItemsSource = view.Sources.Select(s => s.Name).ToList();
-        _source.SelectedIndex = Math.Max(0, view.Sources.ToList().FindIndex(s => s.Id.Equals(settings.Source, StringComparison.OrdinalIgnoreCase)));
+        var chosen = settings.SourceIds;
+        foreach (var (id, name) in view.Sources)
+        {
+            var box = new CheckBox { Content = name, IsChecked = chosen.Contains(id, StringComparer.OrdinalIgnoreCase) };
+            _sources.Add((id, box));
+            _sourceGrid.Children.Add(box);
+        }
+
+        // Settings naming no known source show the first, which is the one in use.
+        if (_sources.All(s => s.Box.IsChecked != true))
+        {
+            _sources[0].Box.IsChecked = true;
+        }
+
         _fill.SelectedIndex = settings.FillScreen ? 1 : 0;
         _npsKey.Text = settings.NpsApiKey;
         _folder.Text = settings.PhotoFolder;
@@ -92,7 +106,7 @@ internal sealed class SettingsWindow : Window
         {
             var edited = settings with
             {
-                Source = view.Sources[_source.SelectedIndex].Id,
+                Source = string.Join(',', _sources.Where(s => s.Box.IsChecked == true).Select(s => s.Id)),
                 FillScreen = _fill.SelectedIndex == 1,
                 NpsApiKey = _npsKey.Text ?? "",
                 PhotoFolder = _folder.Text ?? "",
@@ -132,7 +146,7 @@ internal sealed class SettingsWindow : Window
             Spacing = 6,
             Children =
             {
-                Label("Photo source"), _source,
+                Label("Photo sources (several take turns)"), _sourceGrid,
                 Label("Picture size"), _fill,
                 Label("National Park Service key"), Beside(_npsKey, showKey), getKey,
                 Label("Photo folder"), Beside(_folder, browse),

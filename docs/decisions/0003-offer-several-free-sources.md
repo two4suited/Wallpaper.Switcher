@@ -33,3 +33,5 @@ NASA is read from the Astronomy Picture of the Day feed at science.nasa.gov, bec
 Later additions: Wikimedia Commons picture of the day, Earth photos from the space station in NASA's image library, and ESO's picture of the week.
 
 Unsplash and Pexels do not allow wallpaper apps, and Pixabay restricts using its images on their own. New Flickr keys need a paid account.
+
+Several sources can be chosen at once. They take turns, one picture a day, and one that fails is passed over.
