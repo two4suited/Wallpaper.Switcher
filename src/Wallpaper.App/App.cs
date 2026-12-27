@@ -79,11 +79,13 @@ public sealed class App : Application
         _startAtLogin.Click += (_, _) => ToggleStartAtLogin();
         MarkStartAtLogin();
 
+        var version = new NativeMenuItem { Header = "Version " + AppVersion.Of(typeof(App).Assembly), IsEnabled = false };
+
         var quit = new NativeMenuItem { Header = "Quit" };
         quit.Click += (_, _) => desktop.Shutdown();
 
         var menu = new NativeMenu();
-        foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), quit })
+        foreach (var item in new NativeMenuItemBase[] { _status, _credit, new NativeMenuItemSeparator(), next, favorite, _info, new NativeMenuItemSeparator(), sourceMenu, settings, _startAtLogin, new NativeMenuItemSeparator(), version, quit })
         {
             menu.Items.Add(item);
         }
