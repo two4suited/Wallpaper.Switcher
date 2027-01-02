@@ -106,7 +106,7 @@ public sealed partial class WallpaperService
         var held = shown.Skip(displays).Where(stays).ToList();
         List<ShownPhoto> all = [.. shown.Where(stays)];
         var before = all.Count;
-        await FillAsync(all, displays + held.Count, turn, settings, false, cancellationToken);
+        await FillWithinLimitAsync(all, displays + held.Count, turn, settings, cancellationToken);
         var added = new Queue<ShownPhoto>(all.Skip(before));
 
         var pictures = new List<ShownPhoto>();
@@ -123,6 +123,27 @@ public sealed partial class WallpaperService
         }
 
         return [.. pictures, .. held];
+    }
+
+    // Fills under the same rule as a change: more often than daily, a daily source that has had its turn, or has
+    // nothing new, fills only what no other source can.
+    private async Task FillWithinLimitAsync(List<ShownPhoto> pictures, int count, IEnumerable<IPhotoSource> turn,
+        Settings settings, CancellationToken cancellationToken)
+    {
+        if (!new ChangeSchedule(settings.ChangeHours).IsShorterThanADay)
+        {
+            await FillAsync(pictures, count, turn, settings, false, cancellationToken);
+            return;
+        }
+
+        var dailyShownOn = State.DailyShownOn;
+        var order = turn.ToList();
+        var unlisted = new HashSet<IPhotoSource>();
+        await FillAsync(pictures, count,
+            order.Where(s => !s.PublishesDaily || dailyShownOn.GetValueOrDefault(s.Id) != Today),
+            settings, true, cancellationToken, earlierDays: false, unlisted);
+        await FillAsync(pictures, count, order.Where(s => s.PublishesDaily && !unlisted.Contains(s)),
+            settings, false, cancellationToken);
     }
 
     // Saves other pictures for the same change.
@@ -165,9 +186,11 @@ public sealed partial class WallpaperService
             : InTurn(selected, sourceId);
     }
 
-    // Adds pictures from these sources in order until there are enough, asking each at most once.
+    // Adds pictures from these sources in order until there are enough, asking each at most once. Those that
+    // couldn't be listed are added to unlisted.
     private async Task FillAsync(List<ShownPhoto> pictures, int count, IEnumerable<IPhotoSource> turn, Settings settings,
-        bool unseenDailyOnly, CancellationToken cancellationToken)
+        bool unseenDailyOnly, CancellationToken cancellationToken, bool earlierDays = true,
+        ISet<IPhotoSource>? unlisted = null)
     {
         var listed = new List<(IPhotoSource Source, IReadOnlyList<Photo> Photos)>();
         foreach (var source in turn)
@@ -187,11 +210,15 @@ public sealed partial class WallpaperService
             {
                 // The displays it would have filled get another source's, or repeat one.
                 System.Diagnostics.Trace.TraceError($"{source.Name}: {e.Message}");
+                if (!listed.Any(l => l.Source == source))
+                {
+                    unlisted?.Add(source);
+                }
             }
         }
 
         // Not enough that is new, so earlier days will do.
-        foreach (var (source, photos) in listed)
+        foreach (var (source, photos) in listed.Where(l => earlierDays || !l.Source.PublishesDaily))
         {
             await TakeAsync(pictures, count, source, OldestLast(source, photos), cancellationToken);
         }

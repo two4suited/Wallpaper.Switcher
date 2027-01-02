@@ -314,7 +314,7 @@ public sealed partial class WallpaperService
         // One from a time with fewer displays is filled now, not at some later check. Only once it is up, so that
         // nothing waits for the network.
         var restored = pictures.Count;
-        await FillAsync(pictures, displays, FillOrder(settings, previous.SourceId), settings, false, cancellationToken);
+        await FillWithinLimitAsync(pictures, displays, FillOrder(settings, previous.SourceId), settings, cancellationToken);
         _unfilled = pictures.Count < displays ? Attempt(pictures, displays) : null;
         if (pictures.Count > restored)
         {
