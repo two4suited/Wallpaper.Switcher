@@ -7,42 +7,79 @@ public sealed partial class WallpaperService
 {
     private readonly string _hiddenPath;
 
-    /// <summary>Hides the picture on screen for good and moves to another.</summary>
-    public Task HideAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Hides a picture on screen for good, by default the first, and puts another in its place. The pictures on the
+    /// other displays stay.
+    /// </summary>
+    public Task HideAsync(ShownPhoto? picture = null, CancellationToken cancellationToken = default)
     {
         // Read before waiting, so a change already under way doesn't get its new picture hidden instead.
-        var shown = State;
+        var chosen = picture ?? State.Shown.FirstOrDefault();
         return Locked(async () =>
         {
-            if (shown.SourceId is null || shown.PhotoId is null)
+            if (chosen is null)
             {
                 return;
             }
 
-            var key = shown.HiddenKey ?? await FindHiddenKeyAsync(shown, cancellationToken);
+            var key = chosen.HiddenKey ?? await FindHiddenKeyAsync(chosen, cancellationToken);
             var hidden = LoadHidden();
             if (hidden.Add(key))
             {
                 SaveHidden(hidden);
             }
 
+            bool IsIt(ShownPhoto p) => p.SourceId == chosen.SourceId && p.PhotoId == chosen.PhotoId;
+
             // Nothing to go back to either, even if another picture has taken its place meanwhile. An entry
             // without a key is matched by its ids, since a folder picture's key can't be worked out from them.
+            bool Gone(ShownPhoto p) => IsIt(p) && (p.HiddenKey is null || HiddenKeys.Instance.Equals(p.HiddenKey, key));
+
             var state = State;
             state = state with
             {
-                Earlier = [.. state.Earlier.Where(p => !(p is not null && p.SourceId == shown.SourceId && p.PhotoId == shown.PhotoId
-                    && (p.HiddenKey is null || HiddenKeys.Instance.Equals(p.HiddenKey, key))))],
+                Earlier = [.. state.Earlier.Select(e => Without(e, Gone)).OfType<ShownPhoto>()],
             };
-            var stillUp = state.SourceId == shown.SourceId && state.PhotoId == shown.PhotoId;
 
-            // Kept with the state, so a failure to move on is retried by the next refresh.
-            (stillUp ? state with { HiddenKey = key } : state).Save(_statePath);
-            if (stillUp)
+            var settings = Settings.Load(SettingsPath);
+            var displays = await DisplaysAsync(settings, cancellationToken) ?? 1;
+            List<ShownPhoto> shown = [.. state.Shown.Take(settings.PicturePerDisplay ? MaxDisplays : 1)];
+            if (!shown.Any(IsIt))
             {
-                await ShowNextAsync(cancellationToken);
+                state.Save(_statePath);
+                return;
             }
+
+            bool Stays(ShownPhoto p) => !IsIt(p) && IsDownloaded(p) && !hidden.Contains(HiddenKey(p));
+            if (!shown.Any(Stays))
+            {
+                // Kept with the state, so a failure to move on is retried by the next refresh.
+                (IsIt(shown[0]) ? state with { HiddenKey = key, More = [] } : state).Save(_statePath);
+                await ShowNextAsync(cancellationToken);
+                return;
+            }
+
+            // The replacement goes where the hidden one was, so the other displays don't change. Off the screen even
+            // when nothing can be fetched: the others repeat until something can.
+            var pictures = await RefillAsync(shown, Stays, displays, FillOrder(settings, chosen.SourceId), settings, cancellationToken);
+            state.Save(_statePath);
+            _unset = true;
+            SaveAdjusted(pictures);
+            await SetScreenAsync(pictures, settings, cancellationToken);
+            Prune();
         }, cancellationToken);
+    }
+
+    // An entry to go back to, without the pictures that match. Null when none are left.
+    private static ShownPhoto? Without(ShownPhoto? entry, Func<ShownPhoto, bool> matches)
+    {
+        if (entry is null)
+        {
+            return null;
+        }
+
+        List<ShownPhoto> left = [.. new[] { entry }.Concat(entry.More ?? []).Where(p => p is not null && !matches(p))];
+        return left.Count == 0 ? null : left[0] with { More = left.Count > 1 ? [.. left.Skip(1)] : null };
     }
 
     /// <summary>Lets every hidden picture be chosen again, and returns how many there were.</summary>
@@ -65,7 +102,7 @@ public sealed partial class WallpaperService
     private static string HiddenKey(ShownPhoto? photo) => photo?.HiddenKey ?? $"{photo?.SourceId}:{photo?.PhotoId}";
 
     // For a picture shown by a version that didn't save its key.
-    private async Task<string> FindHiddenKeyAsync(AppState shown, CancellationToken cancellationToken)
+    private async Task<string> FindHiddenKeyAsync(ShownPhoto shown, CancellationToken cancellationToken)
     {
         var fallback = $"{shown.SourceId}:{shown.PhotoId}";
 

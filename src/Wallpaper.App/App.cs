@@ -22,6 +22,7 @@ public sealed partial class App : Application
     private readonly NativeMenuItem[] _description =
         [.. Enumerable.Range(0, 4).Select(_ => new NativeMenuItem { IsEnabled = false, IsVisible = false })];
     private readonly NativeMenuItem _credit = new() { Header = "", IsEnabled = false, IsVisible = false };
+    private readonly NativeMenuItem _favorite = new() { Header = "Save to favorites" };
     private readonly NativeMenuItem _startAtLogin = new() { Header = StartAtLoginText };
     private readonly NativeMenuItem _previous = new() { Header = "Previous wallpaper", IsEnabled = false };
     private readonly NativeMenuItem _keep = new() { Header = KeepPictureText };
@@ -87,7 +88,7 @@ public sealed partial class App : Application
             }
         };
 
-        // Nothing is fetched, so no "Getting a new wallpaper..." meanwhile.
+        // At most a display or two needs fetching for, so no "Getting a new wallpaper..." meanwhile.
         _previous.Click += async (_, _) =>
         {
             Trace.TraceInformation("Previous wallpaper");
@@ -98,18 +99,9 @@ public sealed partial class App : Application
         _keep.Click += async (_, _) => await ToggleKeepPictureAsync();
         MarkKeepPicture();
 
-        var favorite = new NativeMenuItem { Header = "Save to favorites" };
-        favorite.Click += (_, _) => SaveFavorite();
-
-        _hide.Click += async (_, _) =>
-        {
-            if (!AskForMissingKey())
-            {
-                await ChangeAsync("Don't show this again", s => s.HideAsync());
-            }
-        };
-
-        _info.Click += (_, _) => OpenInfo();
+        _favorite.Click += (_, _) => SaveFavorite();
+        _hide.Click += async (_, _) => await HideAsync();
+        _info.Click += (_, _) => OpenInfo(_service?.State.InfoUrl);
 
         var settings = new NativeMenuItem { Header = "Settings..." };
         settings.Click += (_, _) => OpenSettings();
@@ -122,10 +114,11 @@ public sealed partial class App : Application
         var quit = new NativeMenuItem { Header = "Quit" };
         quit.Click += (_, _) => desktop.Shutdown();
 
+        var pictures = CreatePictureItems();
         _blockedWhileInstalling.AddRange([next, _keep, _hide, settings, _startAtLogin, _autoUpdate]);
 
         var menu = new NativeMenu();
-        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, _previous, _keep, _hide, favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
+        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, .. pictures, new NativeMenuItemSeparator(), next, _previous, _keep, _hide, _favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
         {
             menu.Items.Add(item);
         }
@@ -162,7 +155,7 @@ public sealed partial class App : Application
     private Task ChangeAsync(string what, Func<WallpaperService, Task> action)
     {
         Trace.TraceInformation(what);
-        _status.Header = "Getting a new wallpaper...";
+        Say("Getting a new wallpaper...");
         return RunAsync(action);
     }
 
@@ -181,29 +174,21 @@ public sealed partial class App : Application
             if (state.PhotoId is not null)
             {
                 Trace.TraceInformation($"Showing {state.SourceId} {state.PhotoId}");
-                _status.Header = state.Title.Length > 0 ? state.Title : "Untitled photo";
-                _credit.Header = state.Credit;
-                _credit.IsVisible = state.Credit.Length > 0;
-                _info.IsEnabled = state.InfoUrl is not null;
-                _hide.IsEnabled = !_installing;
-                var lines = MenuText.Wrap(state.Description);
-                for (var i = 0; i < _description.Length; i++)
-                {
-                    _description[i].Header = i < lines.Count ? lines[i] : "";
-                    _description[i].IsVisible = i < lines.Count;
-                }
+                ShowPictures(clearMessage: true);
             }
         }
         catch (SourceException e)
         {
             Trace.TraceError(e.Message);
-            _status.Header = e.Message;
+            Say(e.Message);
+            ShowAfterFailure();
         }
         catch (Exception e)
         {
             // A tray app has nowhere else to report this, and the next tick tries again.
             Trace.TraceError(e.ToString());
-            _status.Header = SettingsReadable() ? "Couldn't update the wallpaper" : "The settings file can't be read";
+            Say(SettingsReadable() ? "Couldn't update the wallpaper" : "The settings file can't be read");
+            ShowAfterFailure();
         }
         finally
         {
@@ -211,6 +196,19 @@ public sealed partial class App : Application
             MarkKeepPicture();
             _changes--;
             MarkPrevious();
+        }
+    }
+
+    // A change can fail after it has already altered what is on screen. The error message stays.
+    private void ShowAfterFailure()
+    {
+        try
+        {
+            ShowPictures();
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
         }
     }
 
@@ -256,7 +254,7 @@ public sealed partial class App : Application
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't change keeping the picture";
+            Say("Couldn't change keeping the picture");
         }
 
         MarkKeepPicture();
@@ -289,12 +287,12 @@ public sealed partial class App : Application
         }
         catch (SourceException e)
         {
-            _status.Header = e.Message;
+            Say(e.Message);
         }
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't change start at login";
+            Say("Couldn't change start at login");
         }
 
         MarkStartAtLogin();
@@ -309,26 +307,34 @@ public sealed partial class App : Application
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't read the start at login setting";
+            Say("Couldn't read the start at login setting");
         }
     }
 
-    private void SaveFavorite()
+    private async Task HideAsync(ShownPhoto? picture = null)
+    {
+        if (!AskForMissingKey())
+        {
+            await ChangeAsync("Don't show this again", s => s.HideAsync(picture));
+        }
+    }
+
+    private void SaveFavorite(ShownPhoto? picture = null)
     {
         try
         {
-            _status.Header = _service!.SaveFavorite() is null ? "Nothing to save yet" : "Saved to favorites";
+            Say(_service!.SaveFavorite(picture) is null ? "Nothing to save yet" : "Saved to favorites");
         }
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't save the favorite";
+            Say("Couldn't save the favorite");
         }
     }
 
-    private void OpenInfo()
+    private void OpenInfo(Uri? url)
     {
-        if (_service?.State.InfoUrl is not { } url || url.Scheme != Uri.UriSchemeHttps)
+        if (url is null || url.Scheme != Uri.UriSchemeHttps)
         {
             return;
         }
@@ -345,7 +351,7 @@ public sealed partial class App : Application
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't open the browser";
+            Say("Couldn't open the browser");
         }
     }
 }
