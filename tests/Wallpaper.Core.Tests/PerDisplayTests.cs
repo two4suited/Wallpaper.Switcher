@@ -91,6 +91,20 @@ public sealed class PerDisplayTests : IDisposable
     }
 
     [Fact]
+    public async Task Going_back_fills_a_new_display_within_the_limit()
+    {
+        _setter.Displays = 1;
+        var service = Create("daily,pool", hours: 1);
+        await service.RefreshAsync();
+        await service.NextAsync();
+        _setter.Displays = 2;
+
+        await service.PreviousAsync();
+
+        Assert.Equal(["daily", "pool"], service.OnScreen.Select(p => p.SourceId));
+    }
+
+    [Fact]
     public async Task A_daily_source_fills_the_other_displays_with_earlier_days()
     {
         var service = Create("daily");
