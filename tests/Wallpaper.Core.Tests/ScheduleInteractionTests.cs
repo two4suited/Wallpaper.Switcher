@@ -192,4 +192,26 @@ public sealed class ScheduleInteractionTests : IDisposable
 
         Assert.Equal(shownOn, service.State.DailyShownOn["daily"]);
     }
+
+    [Fact]
+    public async Task A_second_keep_click_during_a_change_undoes_the_first()
+    {
+        var service = Create("pool", 1);
+        await service.RefreshAsync();
+
+        var held = new TaskCompletionSource();
+        _pool.Hold = held.Task;
+        var changing = ChangesAfter(service, TimeSpan.FromHours(1));
+
+        var first = service.SetKeepPictureAsync(!service.KeepPicture);
+        Assert.True(service.KeepPicture);
+        var second = service.SetKeepPictureAsync(!service.KeepPicture);
+        Assert.False(service.KeepPicture);
+        held.SetResult();
+
+        Assert.True(await changing);
+        await Task.WhenAll(first, second);
+        Assert.False(service.KeepPicture);
+        Assert.False(Settings.Load(service.SettingsPath).KeepPicture);
+    }
 }

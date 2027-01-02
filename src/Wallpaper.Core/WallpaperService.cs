@@ -19,8 +19,10 @@ public sealed partial class WallpaperService
     // The newest picture each source listed last time, hidden or not.
     private readonly Dictionary<string, string> _feedNewest = [];
 
-    // A keep asked for while a change holds the gate, so it isn't saved yet.
-    private volatile bool _keepRequested;
+    // The keep choice last asked for, while a change holds the gate and it isn't saved yet.
+    private readonly Lock _keepLock = new();
+    private bool? _keepRequested;
+    private int _keepRequests;
 
     // Whether the change under way is one nobody asked for. Only touched while holding the gate.
     private bool _automatic;
@@ -321,21 +323,46 @@ public sealed partial class WallpaperService
         return result;
     }
 
+    /// <summary>Whether the picture is to be kept: the choice last asked for, even if it isn't saved yet.</summary>
+    public bool KeepPicture
+    {
+        get
+        {
+            lock (_keepLock)
+            {
+                return _keepRequested ?? Settings.Load(SettingsPath).KeepPicture;
+            }
+        }
+    }
+
     /// <summary>
-    /// Keeps the picture on screen, or stops keeping it. Takes effect at once: a scheduled change already under way
-    /// leaves the picture alone, though the choice is only saved when that change is over.
+    /// Keeps the picture on screen, or stops keeping it. Takes effect at once: <see cref="KeepPicture"/> says so and a
+    /// scheduled change already under way leaves the picture alone, though the choice is only saved when that change
+    /// is over.
     /// </summary>
     public async Task SetKeepPictureAsync(bool keep, CancellationToken cancellationToken = default)
     {
-        _keepRequested = keep;
+        lock (_keepLock)
+        {
+            _keepRequested = keep;
+            _keepRequests++;
+        }
+
         try
         {
-            await UpdateSettingsAsync(s => s with { KeepPicture = keep }, cancellationToken);
+            // The latest choice, not this call's own, so the order the waiting calls are let in doesn't matter.
+            await UpdateSettingsAsync(s => s with { KeepPicture = _keepRequested ?? keep }, cancellationToken);
         }
         finally
         {
-            // From here the saved setting says it.
-            _keepRequested = false;
+            lock (_keepLock)
+            {
+                // Once the last one is done, the saved setting says it.
+                if (--_keepRequests == 0)
+                {
+                    _keepRequested = null;
+                }
+            }
         }
     }
 
@@ -589,7 +616,7 @@ public sealed partial class WallpaperService
         var name = Path.GetFileName(path);
 
         // Asked to keep the picture while this one was downloading.
-        if (_automatic && _keepRequested && HasPicture(State) && !IsHidden(State))
+        if (_automatic && _keepRequested == true && HasPicture(State) && !IsHidden(State))
         {
             return;
         }
