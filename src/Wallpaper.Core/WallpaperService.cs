@@ -483,13 +483,18 @@ public sealed partial class WallpaperService
         bool unseenDailyOnly = false, IEnumerable<IPhotoSource>? lastResort = null)
     {
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
-        // The last resort is tried only when the turn showed nothing, and without the limit.
-        var entries = turn.Select(s => (s, unseenDailyOnly)).Concat((lastResort ?? []).Select(s => (s, false)));
+        // The last resort is tried only when the turn showed nothing, and without the limit. A source that couldn't
+        // even list its pictures isn't asked again.
+        var unlisted = new HashSet<IPhotoSource>();
+        var entries = turn.Select(s => (s, unseenDailyOnly))
+            .Concat((lastResort ?? []).Where(s => !unlisted.Contains(s)).Select(s => (s, false)));
         foreach (var (source, limited) in entries)
         {
+            var listed = false;
             try
             {
                 var photos = await FetchAsync(source, settings, cancellationToken);
+                listed = true;
                 var candidates = Candidates(source, photos, limited);
                 var today = source.PublishesDaily && !State.History.Contains(Key(source, photos[0]));
                 if (limited && source.PublishesDaily && !candidates.Any())
@@ -510,6 +515,10 @@ public sealed partial class WallpaperService
             {
                 System.Diagnostics.Trace.TraceError($"{source.Name}: {e.Message}");
                 failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+                if (!listed)
+                {
+                    unlisted.Add(source);
+                }
             }
         }
 
