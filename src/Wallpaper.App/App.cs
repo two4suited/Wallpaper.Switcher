@@ -84,7 +84,12 @@ public sealed partial class App : Application
             }
         };
 
-        _previous.Click += async (_, _) => await ChangeAsync("Previous wallpaper", s => s.PreviousAsync());
+        // Nothing is fetched, so no "Getting a new wallpaper..." meanwhile.
+        _previous.Click += async (_, _) =>
+        {
+            Trace.TraceInformation("Previous wallpaper");
+            await RunAsync(s => s.PreviousAsync());
+        };
         MarkPrevious();
 
         var favorite = new NativeMenuItem { Header = "Save to favorites" };

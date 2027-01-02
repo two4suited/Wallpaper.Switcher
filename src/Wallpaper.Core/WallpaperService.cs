@@ -188,7 +188,11 @@ public sealed partial class WallpaperService
     }, cancellationToken);
 
     private bool CanShow(ShownPhoto photo, AppState state) =>
-        photo.FileName != state.FileName && File.Exists(Path.Combine(_cacheFolder, photo.FileName));
+        photo?.FileName != state.FileName && IsDownloaded(photo);
+
+    // The state file can be edited by hand, so only a bare name in the download folder counts.
+    private bool IsDownloaded(ShownPhoto? photo) =>
+        photo?.FileName is { Length: > 0 } name && Path.GetFileName(name) == name && File.Exists(Path.Combine(_cacheFolder, name));
 
     // Puts a downloaded picture on screen.
     private async Task SetFileAsync(string name, bool fill, CancellationToken cancellationToken)
@@ -216,7 +220,7 @@ public sealed partial class WallpaperService
                 state.Description, state.InfoUrl, state.NewestSeenId));
         }
 
-        return earlier.Where(p => File.Exists(Path.Combine(_cacheFolder, p.FileName))).TakeLast(HistoryLength).ToList();
+        return earlier.Where(IsDownloaded).TakeLast(HistoryLength).ToList();
     }
 
     /// <summary>Sets the current picture again, so a change to how it is shown takes effect.</summary>
@@ -442,7 +446,7 @@ public sealed partial class WallpaperService
         if (daily && state.SourceId == source.Id)
         {
             // Nothing new suits the screen: keep what is there, and count today's as seen.
-            (state with { NewestSeenId = newestSeen, ChangedOn = Today }).Save(_statePath);
+            (state with { NewestSeenId = newestSeen, ChangedOn = Today, RestoredUnder = null }).Save(_statePath);
             return;
         }
 

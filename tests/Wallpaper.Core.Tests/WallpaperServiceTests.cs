@@ -315,6 +315,78 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.True(service.CanGoBack);
     }
 
+    [Fact]
+    public async Task Going_back_does_not_hold_the_picture_into_the_next_day()
+    {
+        _daily.Photos = ["3", "2"];
+        var service = Create(r => r.RequestUri!.AbsolutePath == "/4.jpg" ? Png(800, 600) : FakeHandler.Image(), _daily);
+        new Settings { Source = "daily" }.Save(service.SettingsPath);
+        await service.RefreshAsync();
+        await service.NextAsync();
+        await service.PreviousAsync();
+
+        _clock.Now = _clock.Now.AddDays(1);
+        _daily.Photos = ["4", "3", "2"];
+        await service.RefreshAsync();
+        Assert.Equal("3", service.State.PhotoId);
+
+        _daily.Photos = ["5", "4", "3", "2"];
+        await service.RefreshAsync();
+
+        Assert.Equal("5", service.State.PhotoId);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(""","Earlier":null""")]
+    public async Task A_state_file_without_earlier_pictures_works(string earlier)
+    {
+        var service = Create();
+        File.WriteAllText(Path.Combine(_root, "state.json"), $$"""{"SourceId":"pool","PhotoId":"a"{{earlier}}}""");
+        Assert.False(service.CanGoBack);
+        await service.PreviousAsync();
+
+        await UsePool(service);
+
+        Assert.Single(_setter.Applied);
+        Assert.Empty(service.State.Earlier);
+    }
+
+    [Fact]
+    public async Task A_file_outside_the_downloads_is_not_gone_back_to()
+    {
+        var service = Create();
+        await UsePool(service);
+        File.WriteAllText(Path.Combine(_root, "outside.jpg"), "x");
+        (service.State with
+        {
+            Earlier = [new ShownPhoto("pool", "x", Path.Combine("..", "outside.jpg"), "", "", "", null, null)],
+        }).Save(Path.Combine(_root, "state.json"));
+
+        Assert.False(service.CanGoBack);
+        await service.PreviousAsync();
+        Assert.Single(_setter.Applied);
+    }
+
+    [Fact]
+    public async Task Pictures_cleared_by_age_are_not_gone_back_to()
+    {
+        var service = Create();
+        await UsePool(service);
+        await service.NextAsync();
+        _clock.Now = _clock.Now.AddDays(8);
+        await service.NextAsync();
+        var second = _setter.Applied[1];
+
+        // The first is past its week; the second was on screen until just now.
+        await service.RefreshAsync();
+        Assert.False(File.Exists(_setter.Applied[0]));
+
+        await service.PreviousAsync();
+        Assert.Equal(second, _setter.Applied[^1]);
+        Assert.False(service.CanGoBack);
+    }
+
     private static async Task UsePool(WallpaperService service)
     {
         new Settings { Source = "pool" }.Save(service.SettingsPath);

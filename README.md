@@ -29,7 +29,7 @@ The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wa
 
 The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep. It also sets the current picture again when a display is connected or changed, after sleep, and on macOS when you switch to another Space. This replaces a wallpaper you set by hand while the app is running.
 
-**Previous wallpaper** goes back to the picture shown before this one, from whichever source, with its title, credit, description and link. Choose it again to go further back. It is greyed out when no earlier picture is left, for example after the downloads have been deleted. The picture you go back to stays for the rest of the day, unless you press **Next wallpaper** or change the sources.
+**Previous wallpaper** goes back to the picture shown before this one, from whichever source, with its title, credit, description and link. Choose it again to go further back. Going back is one way: there is no forward, and **Next wallpaper** picks a picture as usual instead of returning to the one you left. It is greyed out when no earlier picture is left, for example after the downloads have been deleted. The picture you go back to stays for the rest of the day, unless you press **Next wallpaper** or change the sources.
 
 ## Run in the background
 

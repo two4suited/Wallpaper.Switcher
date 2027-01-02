@@ -31,7 +31,11 @@ public sealed record AppState
     public IReadOnlyList<string> History { get; init; } = [];
 
     /// <summary>Pictures to go back to, oldest first.</summary>
-    public IReadOnlyList<ShownPhoto> Earlier { get; init; } = [];
+    public IReadOnlyList<ShownPhoto> Earlier
+    {
+        get;
+        init => field = value ?? []; // the file may say null
+    } = [];
 
     /// <summary>Set after going back: the source setting at that time. The picture then stays for the day.</summary>
     public string? RestoredUnder { get; init; }
