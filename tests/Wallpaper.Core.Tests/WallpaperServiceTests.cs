@@ -158,6 +158,24 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.True(_setter.Filled);
     }
 
+    [Fact]
+    public async Task Setting_the_picture_again_fetches_nothing_and_keeps_the_state()
+    {
+        var service = Create();
+        await UsePool(service);
+        var before = service.State;
+        var fetches = _pool.Fetches;
+
+        _clock.Now = _clock.Now.AddDays(2);
+        await service.ReapplyAsync();
+
+        Assert.Equal(fetches, _pool.Fetches);
+        Assert.Equal(before.PhotoId, service.State.PhotoId);
+        Assert.Equal(before.ChangedOn, service.State.ChangedOn);
+        Assert.Equal(before.History, service.State.History);
+        Assert.Equal(_setter.Applied[0], _setter.Applied[1]);
+    }
+
     private static async Task UsePool(WallpaperService service)
     {
         new Settings { Source = "pool" }.Save(service.SettingsPath);
