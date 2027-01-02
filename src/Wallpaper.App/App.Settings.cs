@@ -51,7 +51,8 @@ public sealed partial class App
                             MarkPrevious();
                             return deleted;
                         },
-                        OpenFavorites));
+                        OpenFavorites,
+                        () => _service!.ClearHiddenAsync()));
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();
             }
