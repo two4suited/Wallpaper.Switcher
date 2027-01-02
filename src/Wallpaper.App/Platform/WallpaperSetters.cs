@@ -154,9 +154,10 @@ internal sealed class MacWallpaperSetter : IWallpaperSetter
             var screens = $.NSScreen.screens;
             for (var i = 0; i < screens.count; i++) {
                 var url = $.NSURL.fileURLWithPath(argv[1 + i % (argv.length - 1)]);
-                var error = Ref();
+                // $() is an empty NSError to fill in; reading one received through Ref() crashes osascript.
+                var error = $();
                 if (!$.NSWorkspace.sharedWorkspace.setDesktopImageURLForScreenOptionsError(url, screens.objectAtIndex(i), options, error)) {
-                    throw new Error(ObjC.unwrap(error[0].localizedDescription));
+                    throw new Error(ObjC.unwrap(error.localizedDescription));
                 }
             }
         }
