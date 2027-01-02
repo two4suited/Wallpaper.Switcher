@@ -50,6 +50,7 @@ public sealed partial class App : Application
             desktop.Exit += (_, _) => ConfirmThisVersion();
             DispatcherTimer.RunOnce(ConfirmThisVersion, TimeSpan.FromMinutes(5));
             TrayIcon.SetIcons(this, new TrayIcons { CreateTrayIcon(desktop) });
+            WatchScreens();
 
             // Checking often, not once a day, also covers waking from sleep and being offline.
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
