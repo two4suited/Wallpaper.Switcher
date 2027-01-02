@@ -241,14 +241,15 @@ public sealed partial class App : Application
         }
     }
 
-    // The tick appears once the choice is saved, after any change under way.
+    // The tick changes at once, though the choice is only saved after any change under way.
     private async Task ToggleKeepPictureAsync()
     {
         try
         {
             // Throws on a file that can't be read, which a menu click shouldn't replace.
-            var keep = !Settings.Load(_service!.SettingsPath).KeepPicture;
-            await _service.SetKeepPictureAsync(keep);
+            var saving = _service!.SetKeepPictureAsync(!_service.KeepPicture);
+            MarkKeepPicture();
+            await saving;
         }
         catch (Exception e)
         {
@@ -263,7 +264,7 @@ public sealed partial class App : Application
     {
         try
         {
-            _keep.Header = (Settings.Load(_service!.SettingsPath).KeepPicture ? "\u2713 " : "") + KeepPictureText;
+            _keep.Header = (_service!.KeepPicture ? "\u2713 " : "") + KeepPictureText;
         }
         catch (Exception e)
         {
