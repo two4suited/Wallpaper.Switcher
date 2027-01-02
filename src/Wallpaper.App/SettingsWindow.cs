@@ -46,7 +46,9 @@ internal sealed class SettingsWindow : Window
     private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.OrangeRed };
 
     /// <param name="save">Saves the edited settings and returns what went wrong, or null.</param>
-    public SettingsWindow(SettingsView view, Func<Settings, bool, Task<string?>> save, PictureActions pictures)
+    /// <param name="uninstall">Removes the app and returns what went wrong, or null; not given where there is none.</param>
+    public SettingsWindow(SettingsView view, Func<Settings, bool, Task<string?>> save, PictureActions pictures,
+        Func<string?>? uninstall)
     {
         Title = "Wallpaper Switcher Settings";
         Width = 480;
@@ -150,6 +152,15 @@ internal sealed class SettingsWindow : Window
             }
         };
 
+        var remove = new Button { Content = "Uninstall...", IsVisible = uninstall is not null };
+        remove.Click += async (_, _) =>
+        {
+            if (await ConfirmAsync("Uninstall", "Move Wallpaper Switcher to the Trash and stop starting it at login? Your settings and favorites are kept."))
+            {
+                _message.Text = uninstall!();
+            }
+        };
+
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -184,6 +195,7 @@ internal sealed class SettingsWindow : Window
                 Label("Downloaded pictures"), _cleanup,
                 Label("Delete now"), _deleteRow, _favorites, _cleaned, openFavorites,
                 Label("Hidden pictures"), clearHidden, cleared,
+                remove,
                 _message, buttons,
             },
         };
@@ -207,7 +219,7 @@ internal sealed class SettingsWindow : Window
             var what = $"{found.Files.Count} picture{(found.Files.Count == 1 ? "" : "s")} ({found.Bytes / 1_000_000.0:0.#} MB)";
             var favorites = withFavorites ? ", including favorites" : "";
             _cleaned.Text = "";
-            if (await ConfirmAsync($"Delete {what}{favorites}? This can't be undone."))
+            if (await ConfirmAsync("Delete", $"Delete {what}{favorites}? This can't be undone."))
             {
                 var deleted = await pictures.Delete(found);
                 _cleaned.Text = $"Deleted {deleted} of {found.Files.Count}.";
@@ -224,11 +236,11 @@ internal sealed class SettingsWindow : Window
         }
     }
 
-    private async Task<bool> ConfirmAsync(string question)
+    private async Task<bool> ConfirmAsync(string action, string question)
     {
         var dialog = new Window
         {
-            Title = "Delete pictures",
+            Title = action == "Delete" ? "Delete pictures" : action,
             Width = 380,
             SizeToContent = SizeToContent.Height,
             CanResize = false,
@@ -238,8 +250,8 @@ internal sealed class SettingsWindow : Window
         // Cancel is the default, so Enter doesn't delete.
         var cancel = new Button { Content = "Cancel", IsCancel = true, IsDefault = true };
         cancel.Click += (_, _) => dialog.Close(false);
-        var delete = new Button { Content = "Delete" };
-        delete.Click += (_, _) => dialog.Close(true);
+        var confirm = new Button { Content = action };
+        confirm.Click += (_, _) => dialog.Close(true);
         dialog.Content = new StackPanel
         {
             Margin = new Thickness(20),
@@ -250,7 +262,7 @@ internal sealed class SettingsWindow : Window
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8,
-                    Children = { cancel, delete },
+                    Children = { cancel, confirm },
                 },
             },
         };
