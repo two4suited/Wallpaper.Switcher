@@ -181,12 +181,14 @@ public sealed partial class App : Application
         {
             Trace.TraceError(e.Message);
             Say(e.Message);
+            ShowAfterFailure();
         }
         catch (Exception e)
         {
             // A tray app has nowhere else to report this, and the next tick tries again.
             Trace.TraceError(e.ToString());
             Say(SettingsReadable() ? "Couldn't update the wallpaper" : "The settings file can't be read");
+            ShowAfterFailure();
         }
         finally
         {
@@ -194,6 +196,19 @@ public sealed partial class App : Application
             MarkKeepPicture();
             _changes--;
             MarkPrevious();
+        }
+    }
+
+    // A change can fail after it has already altered what is on screen. The error message stays.
+    private void ShowAfterFailure()
+    {
+        try
+        {
+            ShowPictures();
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
         }
     }
 
