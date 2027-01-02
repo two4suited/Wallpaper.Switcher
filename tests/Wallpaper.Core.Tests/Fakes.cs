@@ -68,5 +68,6 @@ internal sealed class FakeClock : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
     public override DateTimeOffset GetUtcNow() => Now;
-    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
+    public override TimeZoneInfo LocalTimeZone => Zone;
 }

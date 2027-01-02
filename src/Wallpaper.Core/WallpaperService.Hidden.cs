@@ -98,6 +98,7 @@ public sealed partial class WallpaperService
             throw new SourceException($"{source.Name} has no usable photos.");
         }
 
+        _feedNewest[source.Id] = photos[0].Id;
         var hidden = LoadHidden();
         var left = photos.Where(p => !hidden.Contains(HiddenKey(source, p))).ToList();
         return left.Count > 0 ? left : throw new SourceException($"{source.Name} has only hidden pictures right now.");

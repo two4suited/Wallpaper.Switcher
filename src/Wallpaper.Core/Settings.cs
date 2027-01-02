@@ -34,6 +34,9 @@ public sealed record Settings
     /// <summary>Whether pictures cover the screen, cropped where the shapes differ, instead of showing all of each.</summary>
     public bool FillScreen { get; init; }
 
+    /// <summary>Hours between wallpaper changes. A day or more counts in calendar days.</summary>
+    public int ChangeHours { get; init; } = 24;
+
     /// <summary>Whether the picture on screen stays until the user asks for another.</summary>
     public bool KeepPicture { get; init; }
 

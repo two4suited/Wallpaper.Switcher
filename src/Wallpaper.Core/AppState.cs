@@ -28,6 +28,16 @@ public sealed record AppState
 
     public DateOnly? ChangedOn { get; init; }
 
+    /// <summary>When the wallpaper last changed, for intervals shorter than a day.</summary>
+    public DateTimeOffset? ChangedAt { get; init; }
+
+    /// <summary>The day each daily publisher last showed a picture not seen before, by source.</summary>
+    public IReadOnlyDictionary<string, DateOnly> DailyShownOn
+    {
+        get;
+        init => field = value ?? new Dictionary<string, DateOnly>(); // the file may say null
+    } = new Dictionary<string, DateOnly>();
+
     public string? NewestSeenId { get; init; }
 
     /// <summary>Recently shown photos, oldest first.</summary>
@@ -40,7 +50,7 @@ public sealed record AppState
         init => field = value ?? []; // the file may say null
     } = [];
 
-    /// <summary>Set after going back: the source setting at that time. The picture then stays for the day.</summary>
+    /// <summary>Set after going back: the source setting at that time. The picture then stays until a change is due.</summary>
     public string? RestoredUnder { get; init; }
 
     public static AppState Load(string path)

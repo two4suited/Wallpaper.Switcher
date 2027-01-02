@@ -34,4 +34,4 @@ Later additions: Wikimedia Commons picture of the day, Earth photos from the spa
 
 Unsplash and Pexels do not allow wallpaper apps, and Pixabay restricts using its images on their own. New Flickr keys need a paid account.
 
-Several sources can be chosen at once. They take turns, one picture a day, and one that fails is passed over.
+Several sources can be chosen at once. They take turns, one picture each time the wallpaper changes, and one that fails is passed over. When it changes more often than daily, a daily source gets at most one turn a day.
