@@ -45,7 +45,7 @@ dotnet run --project src/Wallpaper.App
 
 The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
 
-The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep.
+The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep. It also sets the current picture again when a display is connected or changed, after sleep, and on macOS when you switch to another Space. This replaces a wallpaper you set by hand while the app is running.
 
 ## Run in the background
 
@@ -95,11 +95,11 @@ If something doesn't work, `log.txt` records what happened. It is in `~/Library/
 
 The menu shows a short description of the picture where the source has one (Bing doesn't). Online pictures smaller than 1920×1080 are passed over, and ones of at least 2560×1440 are preferred. Your own folder isn't filtered.
 
-**Settings...** also manages downloaded pictures. Those not shown for 7 days are deleted automatically; choose 30 days, or keep them. **Delete now** removes all but the current one, or the older ones, after asking. Even when you keep them, only the newest 200 downloads are stored. On macOS, another Space may still be showing a deleted picture until the wallpaper is next set there. Favorites are kept unless you tick **Delete saved favorites too**, and your photo folder is never touched.
+**Settings...** also manages downloaded pictures. Those not shown for 7 days are deleted automatically; choose 30 days, or keep them. **Delete now** removes all but the current one, or the older ones, after asking. Even when you keep them, only the newest 200 downloads are stored. On macOS, another Space may still be showing a deleted picture until you switch to it. Favorites are kept unless you tick **Delete saved favorites too**, and your photo folder is never touched.
 
 If a source is down, the current wallpaper stays and the app tries again every 30 minutes. With one source chosen it does not switch to another; with several, the next one is used.
 
-By default the whole picture is fitted to the screen, with black bars where its shape differs. On a wide screen you may prefer **Fill the screen** under **Picture size** in Settings, which covers the screen and crops the edges. On macOS, only the Space you are viewing on each display is updated.
+By default the whole picture is fitted to the screen, with black bars where its shape differs. On a wide screen you may prefer **Fill the screen** under **Picture size** in Settings, which covers the screen and crops the edges. On macOS, only the Space you are viewing on each display can be updated, so another Space shows its old picture until you switch to it with the app running, and Mission Control may show the old one before then.
 
 ## Release
 
