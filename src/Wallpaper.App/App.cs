@@ -17,6 +17,7 @@ public sealed partial class App : Application
     private const string KeepPictureText = "Keep this picture";
 
     private readonly NativeMenuItem _status = new() { Header = "Starting...", IsEnabled = false };
+    private readonly NativeMenuItem _hide = new() { Header = "Don't show this again", IsEnabled = false };
     private readonly NativeMenuItem _info = new() { Header = "Read more about this picture", IsEnabled = false };
     private readonly NativeMenuItem[] _description =
         [.. Enumerable.Range(0, 4).Select(_ => new NativeMenuItem { IsEnabled = false, IsVisible = false })];
@@ -100,6 +101,14 @@ public sealed partial class App : Application
         var favorite = new NativeMenuItem { Header = "Save to favorites" };
         favorite.Click += (_, _) => SaveFavorite();
 
+        _hide.Click += async (_, _) =>
+        {
+            if (!AskForMissingKey())
+            {
+                await ChangeAsync("Don't show this again", s => s.HideAsync());
+            }
+        };
+
         _info.Click += (_, _) => OpenInfo();
 
         var settings = new NativeMenuItem { Header = "Settings..." };
@@ -113,10 +122,10 @@ public sealed partial class App : Application
         var quit = new NativeMenuItem { Header = "Quit" };
         quit.Click += (_, _) => desktop.Shutdown();
 
-        _blockedWhileInstalling.AddRange([next, _keep, settings, _startAtLogin, _autoUpdate]);
+        _blockedWhileInstalling.AddRange([next, _keep, _hide, settings, _startAtLogin, _autoUpdate]);
 
         var menu = new NativeMenu();
-        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, _previous, _keep, favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
+        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, _previous, _keep, _hide, favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
         {
             menu.Items.Add(item);
         }
@@ -176,6 +185,7 @@ public sealed partial class App : Application
                 _credit.Header = state.Credit;
                 _credit.IsVisible = state.Credit.Length > 0;
                 _info.IsEnabled = state.InfoUrl is not null;
+                _hide.IsEnabled = !_installing;
                 var lines = MenuText.Wrap(state.Description);
                 for (var i = 0; i < _description.Length; i++)
                 {

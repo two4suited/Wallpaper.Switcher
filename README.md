@@ -43,7 +43,7 @@ Needs the .NET 11 SDK.
 dotnet run --project src/Wallpaper.App
 ```
 
-The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Previous wallpaper**, **Keep this picture**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
+The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Previous wallpaper**, **Keep this picture**, **Don't show this again**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
 
 The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep. It also sets the current picture again when a display is connected or changed, after sleep, and on macOS when you switch to another Space. This replaces a wallpaper you set by hand while the app is running.
 
@@ -94,6 +94,8 @@ Turn it off before deleting a published copy.
 You can tick more than one source in Settings. They take turns, one picture a day, **Next wallpaper** moves to the next one, and one that isn't working is skipped. A daily source shows its newest picture you haven't seen when its turn comes.
 
 **Settings...** in the menu sets the sources, the picture size, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
+
+**Don't show this again** in the menu hides the picture on screen and moves to another. Like **Next wallpaper**, it works while a picture is kept, and the new one is then kept. **Previous wallpaper** passes over hidden pictures. A hidden picture is never chosen again, even after a restart, until you choose **Show hidden pictures again** in Settings, which clears the whole list. Nothing is deleted: a picture in your photo folder stays where it is, and is remembered by its path, so moving or renaming it brings it back. A picture that a source publishes again on a later date, or the same image from two sources, counts as new. If a source has only hidden pictures left, another chosen source takes its turn; with none, the current wallpaper stays and the menu says why. The list is kept in `hidden.json`, beside the settings file.
 
 If something doesn't work, `log.txt` records what happened. It is in `~/Library/Application Support/Wallpaper.Switcher` on macOS and `%LOCALAPPDATA%\Wallpaper.Switcher` on Windows.
 

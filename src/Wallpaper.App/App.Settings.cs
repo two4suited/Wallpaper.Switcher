@@ -52,7 +52,8 @@ public sealed partial class App
                             MarkPrevious();
                             return deleted;
                         },
-                        OpenFavorites),
+                        OpenFavorites,
+                        () => _service!.ClearHiddenAsync()),
                     MacUninstall.Bundle is null ? null : Uninstall);
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();

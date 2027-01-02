@@ -9,8 +9,12 @@ internal sealed class FakeSetter : IWallpaperSetter
     public bool Fail { get; set; }
     public bool Filled { get; private set; }
 
-    public Task SetAsync(string imagePath, bool fill, CancellationToken cancellationToken = default)
+    /// <summary>Holds each change until it completes.</summary>
+    public Task Hold { get; set; } = Task.CompletedTask;
+
+    public async Task SetAsync(string imagePath, bool fill, CancellationToken cancellationToken = default)
     {
+        await Hold;
         if (Fail)
         {
             throw new InvalidOperationException("Nope.");
@@ -18,7 +22,6 @@ internal sealed class FakeSetter : IWallpaperSetter
 
         Applied.Add(imagePath);
         Filled = fill;
-        return Task.CompletedTask;
     }
 }
 
@@ -31,7 +34,10 @@ internal sealed class FakeSource(string id, bool daily, params string[] photos) 
     public int Fetches { get; private set; }
     public Exception? Error { get; set; }
 
-    public Task<IReadOnlyList<Photo>> GetPhotosAsync(Settings settings, CancellationToken cancellationToken = default)
+    /// <summary>Holds each fetch until it completes.</summary>
+    public Task Hold { get; set; } = Task.CompletedTask;
+
+    public async Task<IReadOnlyList<Photo>> GetPhotosAsync(Settings settings, CancellationToken cancellationToken = default)
     {
         Fetches++;
         if (Error is not null)
@@ -39,8 +45,8 @@ internal sealed class FakeSource(string id, bool daily, params string[] photos) 
             throw Error;
         }
 
-        return Task.FromResult<IReadOnlyList<Photo>>(
-            [.. Photos.Select(p => new Photo(p, "Title " + p, "Someone", new Uri($"https://example.com/{p}.jpg")))]);
+        await Hold;
+        return [.. Photos.Select(p => new Photo(p, "Title " + p, "Someone", new Uri($"https://example.com/{p}.jpg")))];
     }
 }
 

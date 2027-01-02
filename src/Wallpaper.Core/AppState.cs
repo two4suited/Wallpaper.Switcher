@@ -4,7 +4,7 @@ namespace Wallpaper.Core;
 
 /// <summary>A picture that was on screen, with what is needed to show it again.</summary>
 public sealed record ShownPhoto(string SourceId, string PhotoId, string FileName, string Title, string Credit,
-    string Description, Uri? InfoUrl, string? NewestSeenId);
+    string Description, Uri? InfoUrl, string? NewestSeenId, string? HiddenKey = null);
 
 /// <summary>What is on screen now and what has been shown before.</summary>
 public sealed record AppState
@@ -14,6 +14,9 @@ public sealed record AppState
     public string? PhotoId { get; init; }
 
     public string? FileName { get; init; }
+
+    /// <summary>What hiding this picture records. Missing in a state saved by an older version.</summary>
+    public string? HiddenKey { get; init; }
 
     public string Title { get; init; } = "";
 
