@@ -12,6 +12,32 @@ internal sealed class FakeSetter : IWallpaperSetter
     /// <summary>Holds each change until it completes.</summary>
     public Task Hold { get; set; } = Task.CompletedTask;
 
+    public int Displays { get; set; } = 1;
+
+    /// <summary>What each display shows.</summary>
+    public string[] Screens { get; private set; } = [];
+
+    public int Counts { get; private set; }
+
+    public bool FailCount { get; set; }
+
+    public Task<int> CountDisplaysAsync(CancellationToken cancellationToken = default)
+    {
+        if (FailCount)
+        {
+            throw new InvalidOperationException("No count.");
+        }
+
+        Counts++;
+        return Task.FromResult(Displays);
+    }
+
+    public async Task SetEachAsync(IReadOnlyList<string> imagePaths, bool fill, CancellationToken cancellationToken = default)
+    {
+        await SetAsync(imagePaths[0], fill, cancellationToken);
+        Screens = [.. Enumerable.Range(0, Displays).Select(i => imagePaths[i % imagePaths.Count])];
+    }
+
     public async Task SetAsync(string imagePath, bool fill, CancellationToken cancellationToken = default)
     {
         await Hold;
@@ -21,6 +47,7 @@ internal sealed class FakeSetter : IWallpaperSetter
         }
 
         Applied.Add(imagePath);
+        Screens = [.. Enumerable.Repeat(imagePath, Displays)];
         Filled = fill;
     }
 }

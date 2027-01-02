@@ -54,6 +54,8 @@ public sealed partial class App
         try
         {
             await _service!.ReapplyAsync();
+            // Displays may have come or gone, and with them pictures.
+            ShowPictures();
         }
         catch (Exception e)
         {

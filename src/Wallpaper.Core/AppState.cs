@@ -1,10 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Wallpaper.Core;
 
 /// <summary>A picture that was on screen, with what is needed to show it again.</summary>
 public sealed record ShownPhoto(string SourceId, string PhotoId, string FileName, string Title, string Credit,
-    string Description, Uri? InfoUrl, string? NewestSeenId, string? HiddenKey = null);
+    string Description, Uri? InfoUrl, string? NewestSeenId, string? HiddenKey = null,
+    IReadOnlyList<ShownPhoto>? More = null);
 
 /// <summary>What is on screen now and what has been shown before.</summary>
 public sealed record AppState
@@ -49,6 +51,40 @@ public sealed record AppState
         get;
         init => field = value ?? []; // the file may say null
     } = [];
+
+    /// <summary>With a picture per display, the ones besides the picture described above.</summary>
+    public IReadOnlyList<ShownPhoto> More
+    {
+        get;
+        init => field = value ?? []; // the file may say null
+    } = [];
+
+    /// <summary>The pictures that are up, in the order of the displays. Empty before the first change.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<ShownPhoto> Shown => SourceId is null || PhotoId is null
+        ? []
+        : [new ShownPhoto(SourceId, PhotoId, FileName ?? "", Title, Credit, Description, InfoUrl, NewestSeenId, HiddenKey),
+            .. More.Where(p => p is not null)];
+
+    /// <summary>The same state with these pictures up instead. There must be at least one.</summary>
+    public AppState Showing(IReadOnlyList<ShownPhoto> pictures)
+    {
+        var first = pictures[0];
+        return this with
+        {
+            SourceId = first.SourceId,
+            PhotoId = first.PhotoId,
+            FileName = first.FileName,
+            HiddenKey = first.HiddenKey,
+            Title = first.Title,
+            Credit = first.Credit,
+            Description = first.Description,
+            InfoUrl = first.InfoUrl,
+            // What was seen of one source says nothing about another.
+            NewestSeenId = first.SourceId == SourceId ? NewestSeenId : first.NewestSeenId,
+            More = [.. pictures.Skip(1)],
+        };
+    }
 
     /// <summary>Set after going back: the source setting at that time. The picture then stays until a change is due.</summary>
     public string? RestoredUnder { get; init; }

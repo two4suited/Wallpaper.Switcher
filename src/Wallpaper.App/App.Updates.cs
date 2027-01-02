@@ -103,7 +103,7 @@ public sealed partial class App
         {
             // Being offline is normal. The next tick tries again.
             Trace.TraceError(e.ToString());
-            _status.Header = e is SourceException ? e.Message : "Couldn't update the app";
+            Say(e is SourceException ? e.Message : "Couldn't update the app");
         }
         finally
         {
@@ -140,7 +140,7 @@ public sealed partial class App
         {
             if (asked)
             {
-                _status.Header = updater.IsRelease ? "You have the latest version" : "Builds from source don't update";
+                Say(updater.IsRelease ? "You have the latest version" : "Builds from source don't update");
             }
         }
         else if (_newVersion != _stagedVersion && _updates.CanInstall && !updater.HasFailed(_newVersion) &&
@@ -183,7 +183,7 @@ public sealed partial class App
         {
             SetInstalling(false);
             _stagedVersion = null;
-            _status.Header = "Couldn't install the update";
+            Say("Couldn't install the update");
             return;
         }
 
@@ -254,7 +254,7 @@ public sealed partial class App
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't change the update setting";
+            Say("Couldn't change the update setting");
         }
 
         MarkAutoUpdate();

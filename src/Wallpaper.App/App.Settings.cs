@@ -65,7 +65,7 @@ public sealed partial class App
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't open the settings";
+            Say("Couldn't open the settings");
         }
     }
 
@@ -109,7 +109,7 @@ public sealed partial class App
         catch (Exception e)
         {
             Trace.TraceError(e.ToString());
-            _status.Header = "Couldn't open the favorites folder";
+            Say("Couldn't open the favorites folder");
         }
     }
 
@@ -135,7 +135,7 @@ public sealed partial class App
 
             // Show the result without making the window wait for a download.
             var newFolder = after.SourceIds is ["folder"] && before.PhotoFolder != after.PhotoFolder && !after.KeepPicture;
-            var resize = before.FillScreen != after.FillScreen;
+            var resize = before.FillScreen != after.FillScreen || before.PicturePerDisplay != after.PicturePerDisplay;
             _ = RunAsync(async s =>
             {
                 // First, so it isn't lost if fetching a new picture fails; and a failure here doesn't stop the fetch.
