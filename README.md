@@ -68,7 +68,7 @@ Tick **Show a different picture on each display** in Settings. It is off by defa
 Sources that publish a picture of the day (Bing, Wikimedia picture of the day and NASA) have nothing new to offer more often than that:
 
 - With one of them chosen alone, hourly and every 3 hours behave like daily: the wallpaper changes when a new picture is published. Weekly changes it once a week.
-- With several sources and an interval shorter than a day, each daily source gets at most one turn a day, and only with its newest picture, if you haven't seen or hidden it. Until that is published, its turns go to the other sources. If only daily sources are chosen, the picture stays until one of them publishes a new one. A picture you hide, or one from a source you have unticked, is replaced the same way: a daily source that has had its turn, or has nothing new, is used only when no other source can replace it. With a picture on each display, hiding one of several may bring an earlier day from the same source.
+- With several sources and an interval shorter than a day, each daily source gets at most one turn a day, and only with its newest picture, if you haven't seen or hidden it. Until that is published, its turns go to the other sources. If only daily sources are chosen, the picture stays until one of them publishes a new one. A picture you hide, or one from a source you have unticked, is replaced the same way: a daily source that has had its turn, or has nothing new, is used only when no other source can replace it.
 
 Short intervals download more: hourly with pool sources fetches about 24 pictures a day, around 168 over the 7 days they are kept by default, and never more than 200 are stored.
 

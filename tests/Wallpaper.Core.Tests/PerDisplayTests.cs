@@ -53,6 +53,44 @@ public sealed class PerDisplayTests : IDisposable
     }
 
     [Fact]
+    public async Task Hiding_one_of_several_does_not_give_a_daily_source_a_second_turn()
+    {
+        var service = Create("daily,pool", hours: 1);
+        await service.RefreshAsync();
+
+        await service.HideAsync();
+
+        Assert.Equal(["pool", "daily"], service.OnScreen.Select(p => p.SourceId));
+    }
+
+    [Fact]
+    public async Task A_daily_source_replaces_a_hidden_picture_when_no_other_can()
+    {
+        var service = Create("daily,pool", hours: 1);
+        await service.RefreshAsync();
+        _pool.Error = new SourceException("Down.");
+
+        await service.HideAsync();
+
+        Assert.Equal(["20261224", "20261225"], Ids(service));
+    }
+
+    [Fact]
+    public async Task A_display_left_empty_by_a_hide_is_filled_within_the_limit_later()
+    {
+        var service = Create("daily,pool", hours: 1);
+        await service.RefreshAsync();
+        _daily.Error = _pool.Error = new SourceException("Down.");
+        await service.HideAsync();
+        Assert.Single(service.OnScreen);
+        _daily.Error = _pool.Error = null;
+
+        await service.RefreshAsync();
+
+        Assert.Equal(["daily", "pool"], service.OnScreen.Select(p => p.SourceId).Order());
+    }
+
+    [Fact]
     public async Task A_daily_source_fills_the_other_displays_with_earlier_days()
     {
         var service = Create("daily");
