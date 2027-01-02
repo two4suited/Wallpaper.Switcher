@@ -192,4 +192,51 @@ public sealed class ScheduleInteractionTests : IDisposable
 
         Assert.Equal(shownOn, service.State.DailyShownOn["daily"]);
     }
+
+    // Each daily source named has had its turn today, and the picture on screen is from a source not ticked.
+    private async Task<(WallpaperService, FakeSource Second)> WithDroppedPictureUp(string selected)
+    {
+        var second = new FakeSource("daily2", true, "20261226", "20261225");
+        var service = new WallpaperService(new HttpClient(new FakeHandler(_ => FakeHandler.Image())), _setter,
+            [_daily, _pool, second, new FakeSource("other", false, "x")], _root, Path.Combine(_root, "favorites"), _clock);
+        foreach (var source in new[] { "daily", "daily2", "other" })
+        {
+            new Settings { Source = source, ChangeHours = 1 }.Save(service.SettingsPath);
+            await service.RefreshAsync();
+        }
+
+        new Settings { Source = selected, ChangeHours = 1 }.Save(service.SettingsPath);
+        return (service, second);
+    }
+
+    [Fact]
+    public async Task A_dropped_picture_is_not_replaced_by_a_daily_source_that_had_its_turn()
+    {
+        var (service, _) = await WithDroppedPictureUp("daily,pool");
+
+        await service.RefreshAsync();
+
+        Assert.Equal("pool", service.State.SourceId);
+    }
+
+    [Fact]
+    public async Task A_daily_source_gets_a_second_turn_when_the_others_cannot_replace_the_picture()
+    {
+        var (service, _) = await WithDroppedPictureUp("daily,pool");
+        _pool.Error = new SourceException("Down.");
+
+        await service.RefreshAsync();
+
+        Assert.Equal("daily", service.State.SourceId);
+    }
+
+    [Fact]
+    public async Task Only_daily_sources_still_replace_a_dropped_picture()
+    {
+        var (service, _) = await WithDroppedPictureUp("daily,daily2");
+
+        await service.RefreshAsync();
+
+        Assert.Equal("daily", service.State.SourceId);
+    }
 }

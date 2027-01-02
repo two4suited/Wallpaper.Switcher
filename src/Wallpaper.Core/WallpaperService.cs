@@ -104,13 +104,21 @@ public sealed partial class WallpaperService
             {
                 // More often than daily, a daily publisher gets one turn a day, so the others fill the rest.
                 var turn = InTurn(selected, state.SourceId);
-                var limit = schedule.IsShorterThanADay && !dropped && !hidden;
+                // With nothing shown yet there is no turn to have had.
+                var limit = schedule.IsShorterThanADay && state.SourceId is not null;
+                IEnumerable<IPhotoSource> lastResort = [];
                 if (limit)
                 {
+                    // A picture that has to go is replaced even if only a daily source's second turn can do it.
+                    if (hidden || dropped)
+                    {
+                        lastResort = turn.Where(s => s.PublishesDaily);
+                    }
+
                     turn = turn.Where(s => !s.PublishesDaily || state.DailyShownOn.GetValueOrDefault(s.Id) != Today);
                 }
 
-                await TakeTurnAsync(turn, settings, cancellationToken, unseenDailyOnly: limit);
+                await TakeTurnAsync(turn, settings, cancellationToken, unseenDailyOnly: limit, lastResort);
             }
 
             return;
@@ -375,10 +383,12 @@ public sealed partial class WallpaperService
 
     // Shows a picture from the first of these that has one, so one that is down or unset doesn't stop the rest.
     private async Task TakeTurnAsync(IEnumerable<IPhotoSource> turn, Settings settings, CancellationToken cancellationToken,
-        bool unseenDailyOnly = false)
+        bool unseenDailyOnly = false, IEnumerable<IPhotoSource>? lastResort = null)
     {
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
-        foreach (var source in turn)
+        // The last resort is tried only when the turn showed nothing, and without the limit.
+        var entries = turn.Select(s => (s, unseenDailyOnly)).Concat((lastResort ?? []).Select(s => (s, false)));
+        foreach (var (source, limited) in entries)
         {
             try
             {
@@ -390,7 +400,7 @@ public sealed partial class WallpaperService
                     ? photos.OrderBy(p => history.LastIndexOf(Key(source, p))).ToList()
                     : InOrder(source, photos, State);
                 var today = source.PublishesDaily && !history.Contains(Key(source, photos[0]));
-                if (unseenDailyOnly && source.PublishesDaily)
+                if (limited && source.PublishesDaily)
                 {
                     // Only the feed's newest, not the newest that isn't hidden: older ones count as unseen again once
                     // they drop out of the history.
@@ -532,7 +542,7 @@ public sealed partial class WallpaperService
         }
 
         var state = State;
-        if (daily && state.SourceId == source.Id)
+        if (daily && state.SourceId == source.Id && !IsHidden(state))
         {
             // Nothing new suits the screen: keep what is there, and count today's as seen.
             // Between changes more than a day apart, the change stays due, so a newer picture isn't waited on for a week.
