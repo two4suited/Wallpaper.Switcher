@@ -31,12 +31,14 @@ The wallpaper changes daily unless you choose otherwise (see [How often it chang
 
 ### How often it changes
 
-**Change the wallpaper** in Settings offers every hour, every 3 hours, every day (the default) and every week. The app checks every 30 minutes, so a change can be up to half an hour late, and one that came due while the computer slept happens within half an hour of waking. Daily and weekly count calendar days. **Next wallpaper** changes it at once and starts the interval again.
+**Change the wallpaper** in Settings offers every hour, every 3 hours, every day (the default) and every week. The app checks every 30 minutes, so a change can be up to half an hour late, and one that came due while the computer slept happens within half an hour of waking. Daily and weekly count calendar days, as does any other number of a day or more typed into the settings file, rounded up to whole days. **Next wallpaper** changes it at once and starts the interval again.
 
 Sources that publish a picture of the day (Bing, Wikimedia picture of the day and NASA) have nothing new to offer more often than that:
 
 - With one of them chosen alone, hourly and every 3 hours behave like daily: the wallpaper changes when a new picture is published. Weekly changes it once a week.
-- With several sources and an interval shorter than a day, each daily source gets at most one turn a day, and only with a picture you haven't seen. The other sources fill the remaining turns. If only daily sources are chosen, the picture stays until one of them has something to show.
+- With several sources and an interval shorter than a day, each daily source gets at most one turn a day, and only with its newest picture, if you haven't seen it. Until that is published, its turns go to the other sources. If only daily sources are chosen, the picture stays until one of them publishes a new one.
+
+Short intervals download more: hourly with pool sources fetches about 24 pictures a day, around 168 over the 7 days they are kept by default, and never more than 200 are stored.
 
 ## Run in the background
 

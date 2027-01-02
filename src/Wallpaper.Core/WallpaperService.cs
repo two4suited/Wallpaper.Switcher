@@ -233,7 +233,8 @@ public sealed partial class WallpaperService
                 var today = source.PublishesDaily && !history.Contains(Key(source, photos[0]));
                 if (unseenDailyOnly && source.PublishesDaily)
                 {
-                    candidates = candidates.Where(p => !history.Contains(Key(source, p)) && !_unfit.Contains(Key(source, p))).ToList();
+                    // Only the newest: older ones count as unseen again once they drop out of the history.
+                    candidates = photos.Take(1).Where(p => !history.Contains(Key(source, p)) && !_unfit.Contains(Key(source, p))).ToList();
                     if (!candidates.Any())
                     {
                         // Nothing new is published yet, so this turn goes to the next source.
@@ -379,7 +380,10 @@ public sealed partial class WallpaperService
         if (daily && state.SourceId == source.Id)
         {
             // Nothing new suits the screen: keep what is there, and count today's as seen.
-            (state with { NewestSeenId = newestSeen, ChangedOn = Today, ChangedAt = _time.GetUtcNow() }).Save(_statePath);
+            // Between changes more than a day apart, the change stays due, so a newer picture isn't waited on for a week.
+            var kept = state with { NewestSeenId = newestSeen };
+            var longWait = new ChangeSchedule(Settings.Load(SettingsPath).ChangeHours).IsLongerThanADay;
+            (longWait ? kept : kept with { ChangedOn = Today, ChangedAt = _time.GetUtcNow() }).Save(_statePath);
             return;
         }
 
@@ -441,7 +445,8 @@ public sealed partial class WallpaperService
 
         var history = State.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
         var dailyShownOn = new Dictionary<string, DateOnly>(State.DailyShownOn);
-        if (source.PublishesDaily)
+        // A repeat doesn't use up a daily source's turn: today's picture may not be published yet.
+        if (source.PublishesDaily && !State.History.Contains(key))
         {
             dailyShownOn[source.Id] = Today;
         }

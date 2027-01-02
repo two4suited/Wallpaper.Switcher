@@ -24,7 +24,7 @@ public sealed record AppState
     /// <summary>When the wallpaper last changed, for intervals shorter than a day.</summary>
     public DateTimeOffset? ChangedAt { get; init; }
 
-    /// <summary>The day each daily publisher's picture was last shown, by source.</summary>
+    /// <summary>The day each daily publisher last showed a picture not seen before, by source.</summary>
     public IReadOnlyDictionary<string, DateOnly> DailyShownOn { get; init; } = new Dictionary<string, DateOnly>();
 
     public string? NewestSeenId { get; init; }

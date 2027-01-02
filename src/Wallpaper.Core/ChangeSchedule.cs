@@ -47,6 +47,8 @@ public readonly record struct ChangeSchedule
         }
 
         var passed = today.DayNumber - on.DayNumber;
-        return passed < 0 || passed >= (Hours - 1L) / Day + 1;
+        // A last change in the future means the clock was set back. Over longer intervals, one day of that is more
+        // likely travel west across midnight, and no reason to change early.
+        return passed < (IsLongerThanADay ? -1 : 0) || passed >= (Hours - 1L) / Day + 1;
     }
 }
