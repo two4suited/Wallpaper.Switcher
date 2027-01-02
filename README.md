@@ -51,6 +51,16 @@ The wallpaper changes daily unless you choose otherwise (see [How often it chang
 
 Tick **Keep this picture** to stop scheduled changes. The picture stays, also after a restart, and is never cleaned up while it is on screen. **Next wallpaper** still changes it, and the new picture is then the one kept. **Previous wallpaper** works too, and the picture you go back to is then the one kept. Changing the sources or the photo folder in Settings doesn't change a kept picture until you choose **Next wallpaper** or untick it. Untick it and changes resume on schedule; one already due happens at the next check, within 30 minutes. If the kept download is deleted by hand, the next scheduled change replaces it once, and the replacement is then kept.
 
+### A different picture on each display
+
+Tick **Show a different picture on each display** in Settings. It is off by default, and then every display shows the same picture. It needs Windows 8 or later, or macOS.
+
+- One change fills every display from the source whose turn it is, so it is asked once. A daily source gives its newest picture you haven't seen to the first display and earlier days to the others. If a source has too few pictures, the other chosen sources fill in; if they can't either, pictures repeat. With an interval shorter than a day, a daily source's turn uses only its newest picture and the next sources fill the other displays.
+- The menu lists the title and credit of each picture, in display order (the main display first). Open a title for its description and for **Save to favorites**, **Read more about this picture** and **Don't show this again**. The last replaces that picture only.
+- **Next wallpaper** and scheduled changes change them all. **Previous wallpaper** restores the earlier set, and **Keep this picture** keeps every picture.
+- A display you connect gets a picture of its own. If you disconnect one, its picture is held until the next change, so it returns if the display does. Pictures follow the order of the displays, so removing one can move the others.
+- None of these pictures is cleaned up while it is held. Up to 8 displays get their own.
+
 ### How often it changes
 
 **Change the wallpaper** in Settings offers every hour, every 3 hours, every day (the default) and every week. The app checks every 30 minutes, so a change can be up to half an hour late, and one that came due while the computer slept happens within half an hour of waking. Daily and weekly count calendar days, as does any other number of a day or more typed into the settings file, rounded up to whole days. **Next wallpaper** changes it at once and starts the interval again.

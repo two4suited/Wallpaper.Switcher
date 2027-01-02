@@ -62,6 +62,13 @@ public sealed partial class WallpaperService
         try
         {
             await ChangeIfDueAsync(cancellationToken);
+
+            // A display added since, or a picture gone from one.
+            var settings = Settings.Load(SettingsPath);
+            if (await FitAsync(settings, retry: true, cancellationToken) || _unset)
+            {
+                await SetScreenAsync(State.Shown, settings, cancellationToken);
+            }
         }
         finally
         {
@@ -135,7 +142,7 @@ public sealed partial class WallpaperService
                 var fresh = sameSource
                     ? photos.Where((p, i) => i == 0 || !state.History.Contains(Key(source, p)))
                     : photos;
-                await ApplyAsync(source, fresh, photos[0].Id, cancellationToken, daily: true);
+                await ApplyAsync(source, fresh, photos[0].Id, cancellationToken, daily: true, spare: photos);
             }
         }
         else
@@ -168,12 +175,13 @@ public sealed partial class WallpaperService
             return;
         }
 
-        // Step back through the days, wrapping to the newest.
-        var index = state.SourceId == source.Id ? photos.ToList().FindIndex(p => p.Id == state.PhotoId) : -1;
+        // Step back through the days, wrapping to the newest. With several up, from the last of them.
+        var from = state.Shown.LastOrDefault(p => p.SourceId == source.Id)?.PhotoId;
+        var index = state.SourceId == source.Id ? photos.ToList().FindIndex(p => p.Id == from) : -1;
         // One no longer listed, such as a hidden one, steps back to the next older, or wraps to the newest.
         if (index < 0 && state.SourceId == source.Id)
         {
-            var older = photos.ToList().FindIndex(p => string.CompareOrdinal(p.Id, state.PhotoId) < 0);
+            var older = photos.ToList().FindIndex(p => string.CompareOrdinal(p.Id, from) < 0);
             index = older < 0 ? -1 : older - 1;
         }
 
@@ -184,7 +192,7 @@ public sealed partial class WallpaperService
         }
 
         var rotated = Enumerable.Range(1, photos.Count).Select(step => photos[(index + step) % photos.Count]);
-        await ApplyAsync(source, rotated, newest, cancellationToken);
+        await ApplyAsync(source, rotated, newest, cancellationToken, spare: photos);
 
         // Looking back past a picture that wouldn't download doesn't count it as seen.
         if (_failed.Contains(Key(source, photos[0])))
@@ -200,95 +208,124 @@ public sealed partial class WallpaperService
         {
             var state = State;
             var hidden = LoadHidden();
-            return state.Earlier.Any(p => CanShow(p, state, hidden));
+            bool perDisplay;
+            try
+            {
+                perDisplay = Settings.Load(SettingsPath).PicturePerDisplay;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                perDisplay = false;
+            }
+
+            return state.Earlier.Any(p => CanShow(p, state, hidden, perDisplay));
         }
     }
 
-    /// <summary>Shows the picture that was on screen before this one, if its file is still there.</summary>
+    /// <summary>Shows what was on screen before this, as far as its files are still there.</summary>
     public Task PreviousAsync(CancellationToken cancellationToken = default) => Locked(async () =>
     {
         var state = State;
         var earlier = state.Earlier.ToList();
         var hidden = LoadHidden();
-        var index = earlier.FindLastIndex(p => CanShow(p, state, hidden));
+        var settings = Settings.Load(SettingsPath);
+        var index = earlier.FindLastIndex(p => CanShow(p, state, hidden, settings.PicturePerDisplay));
         if (index < 0)
         {
             return;
         }
 
-        var previous = earlier[index];
-        var settings = Settings.Load(SettingsPath);
-        await SetFileAsync(previous.FileName, settings.FillScreen, cancellationToken);
+        var pictures = Usable(earlier[index], hidden, settings.PicturePerDisplay);
+        var previous = pictures[0];
+        await SetScreenAsync(pictures, settings, cancellationToken);
 
         // The outgoing picture isn't added, so going back again goes further back.
-        var key = $"{previous.SourceId}:{previous.PhotoId}";
+        var history = state.History.ToList();
+        foreach (var key in pictures.Select(p => $"{p.SourceId}:{p.PhotoId}"))
+        {
+            history.Remove(key);
+            history.Add(key);
+        }
+
         var newestSeen = previous.SourceId == state.SourceId && string.CompareOrdinal(state.NewestSeenId, previous.NewestSeenId) > 0
             ? state.NewestSeenId
             : previous.NewestSeenId;
-        new AppState
+        (new AppState
         {
-            SourceId = previous.SourceId,
-            PhotoId = previous.PhotoId,
-            FileName = previous.FileName,
-            HiddenKey = previous.HiddenKey,
-            Title = previous.Title,
-            Credit = previous.Credit,
-            Description = previous.Description,
-            InfoUrl = previous.InfoUrl,
             ChangedOn = Today,
             ChangedAt = _time.GetUtcNow(),
             DailyShownOn = state.DailyShownOn,
-            NewestSeenId = newestSeen,
-            History = state.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList(),
+            History = history.TakeLast(HistoryLength).ToList(),
             Earlier = earlier.Take(index).ToList(),
             RestoredUnder = settings.Source,
-        }.Save(_statePath);
+        }.Showing(pictures) with { NewestSeenId = newestSeen }).Save(_statePath);
         Prune();
     }, cancellationToken);
 
-    private bool CanShow(ShownPhoto photo, AppState state, HashSet<string> hidden) =>
-        photo?.FileName != state.FileName && IsDownloaded(photo) && !hidden.Contains(HiddenKey(photo));
+    // The pictures of an entry that can still be shown.
+    private List<ShownPhoto> Usable(ShownPhoto? entry, HashSet<string> hidden, bool perDisplay)
+    {
+        IEnumerable<ShownPhoto> all = entry is null ? [] : [entry, .. entry.More ?? []];
+        var usable = all.Where(p => IsDownloaded(p) && !hidden.Contains(HiddenKey(p))).Take(perDisplay ? MaxDisplays : 1);
+        return [.. usable];
+    }
+
+    private bool CanShow(ShownPhoto entry, AppState state, HashSet<string> hidden, bool perDisplay)
+    {
+        var pictures = Usable(entry, hidden, perDisplay);
+        return pictures.Count > 0 && !pictures.Select(p => p.FileName).SequenceEqual(state.Shown.Select(p => p.FileName));
+    }
 
     // The state file can be edited by hand, so only a bare name in the download folder counts.
     private bool IsDownloaded(ShownPhoto? photo) =>
         photo?.FileName is { Length: > 0 } name && Path.GetFileName(name) == name && File.Exists(Path.Combine(_cacheFolder, name));
 
-    // Puts a downloaded picture on screen.
-    private async Task SetFileAsync(string name, bool fill, CancellationToken cancellationToken)
+    // Puts downloaded pictures on screen.
+    private async Task SetScreenAsync(IReadOnlyList<ShownPhoto> pictures, Settings settings, CancellationToken cancellationToken)
     {
-        var path = Path.Combine(_cacheFolder, name);
+        var paths = pictures.Select(p => Path.Combine(_cacheFolder, p.FileName))
+            .Take(settings.PicturePerDisplay ? MaxDisplays : 1).ToList();
 
-        // Age counts from when a picture was last on screen, so mark the outgoing one as well as the new one.
-        if (State.FileName is { } outgoing && File.Exists(Path.Combine(_cacheFolder, outgoing)))
+        // Age counts from when a picture was last on screen, so mark the outgoing ones as well as the new ones.
+        foreach (var path in State.Shown.Select(p => Path.Combine(_cacheFolder, p.FileName)).Where(File.Exists).Concat(paths))
         {
-            File.SetLastWriteTimeUtc(Path.Combine(_cacheFolder, outgoing), _time.GetUtcNow().UtcDateTime);
+            File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
         }
 
-        File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
-
-        await _setter.SetAsync(path, fill, cancellationToken);
+        await (paths.Count == 1
+            ? _setter.SetAsync(paths[0], settings.FillScreen, cancellationToken)
+            : _setter.SetEachAsync(paths, settings.FillScreen, cancellationToken));
+        _unset = false;
     }
 
-    // The pictures to go back to once another one replaces what is on screen.
-    private IReadOnlyList<ShownPhoto> Remember(AppState state, string replacement)
+    // What to go back to once other pictures replace what is on screen.
+    private IReadOnlyList<ShownPhoto> Remember(AppState state, IReadOnlyList<ShownPhoto> replacement)
     {
         var earlier = state.Earlier.AsEnumerable();
-        if (state is { SourceId: { } sourceId, PhotoId: { } photoId, FileName: { } name } && name != replacement)
+        var shown = state.Shown;
+        if (state.FileName is not null && shown.Count > 0
+            && !shown.Select(p => p.FileName).SequenceEqual(replacement.Select(p => p.FileName)))
         {
-            earlier = earlier.Append(new ShownPhoto(sourceId, photoId, name, state.Title, state.Credit,
-                state.Description, state.InfoUrl, state.NewestSeenId, state.HiddenKey));
+            earlier = earlier.Append(shown[0] with { More = shown.Count > 1 ? [.. shown.Skip(1)] : null });
         }
 
         var hidden = LoadHidden();
-        return earlier.Where(p => IsDownloaded(p) && !hidden.Contains(HiddenKey(p))).TakeLast(HistoryLength).ToList();
+        return earlier.Select(e => (Entry: e, Left: Usable(e, hidden, perDisplay: true))).Where(e => e.Left.Count > 0)
+            .Select(e => e.Left[0] with { More = e.Left.Count > 1 ? [.. e.Left.Skip(1)] : null })
+            .TakeLast(HistoryLength).ToList();
     }
 
-    /// <summary>Sets the current picture again, so a change to how it is shown takes effect.</summary>
+    /// <summary>
+    /// Sets what is up again, so a change to how it is shown, or to the displays, takes effect.
+    /// </summary>
     public Task ReapplyAsync(CancellationToken cancellationToken = default) => Locked(async () =>
     {
-        if (State.FileName is { } name && Path.Combine(_cacheFolder, name) is var path && File.Exists(path))
+        var settings = Settings.Load(SettingsPath);
+        await FitAsync(settings, retry: false, cancellationToken);
+        var pictures = State.Shown.Where(IsDownloaded).ToList();
+        if (pictures.Count > 0)
         {
-            await _setter.SetAsync(path, Settings.Load(SettingsPath).FillScreen, cancellationToken);
+            await SetScreenAsync(pictures, settings, cancellationToken);
         }
     }, cancellationToken);
 
@@ -339,10 +376,13 @@ public sealed partial class WallpaperService
         }
     }
 
-    /// <summary>Copies the current image to the favorites folder and returns the new path, or null if there is none.</summary>
-    public string? SaveFavorite()
+    /// <summary>
+    /// Copies an image, by default the current one, to the favorites folder and returns the new path, or null if
+    /// there is none.
+    /// </summary>
+    public string? SaveFavorite(ShownPhoto? picture = null)
     {
-        var name = State.FileName;
+        var name = picture is null ? State.FileName : IsDownloaded(picture) ? picture.FileName : null;
         if (name is null || !File.Exists(Path.Combine(_cacheFolder, name)))
         {
             return null;
@@ -383,33 +423,22 @@ public sealed partial class WallpaperService
             try
             {
                 var photos = await FetchAsync(source, settings, cancellationToken);
-                var history = State.History.ToList();
-
-                // A daily publisher offers its newest unseen picture; the others, any unseen one.
-                var candidates = source.PublishesDaily
-                    ? photos.OrderBy(p => history.LastIndexOf(Key(source, p))).ToList()
-                    : InOrder(source, photos, State);
-                var today = source.PublishesDaily && !history.Contains(Key(source, photos[0]));
-                if (unseenDailyOnly && source.PublishesDaily)
+                var candidates = Candidates(source, photos, unseenDailyOnly);
+                var today = source.PublishesDaily && !State.History.Contains(Key(source, photos[0]));
+                if (unseenDailyOnly && source.PublishesDaily && !candidates.Any())
                 {
-                    // Only the feed's newest, not the newest that isn't hidden: older ones count as unseen again once
-                    // they drop out of the history.
-                    candidates = photos.Where(p => p.Id == _feedNewest[source.Id]).Where(p => !history.Contains(Key(source, p)) && !_unfit.Contains(Key(source, p))).ToList();
-                    if (!candidates.Any())
-                    {
-                        // Nothing new is published yet, so this turn goes to the next source.
-                        continue;
-                    }
+                    // Nothing new is published yet, so this turn goes to the next source.
+                    continue;
                 }
 
                 // Remembered, so that leaving only this source doesn't show its newest again.
                 var newest = source.PublishesDaily ? photos[0].Id : null;
-                await ApplyAsync(source, candidates, newest, cancellationToken, today);
+                // The others fill any displays this one can't, in the same order.
+                await ApplyAsync(source, candidates, newest, cancellationToken, today,
+                    others: turn.SkipWhile(s => s != source).Skip(1), spare: photos, unseenDailyOnly: unseenDailyOnly);
                 return;
             }
-            catch (Exception e) when (!cancellationToken.IsCancellationRequested && e is SourceException
-                or HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException
-                or System.Text.Json.JsonException or System.Xml.XmlException)
+            catch (Exception e) when (IsSourceFailure(e, cancellationToken))
             {
                 System.Diagnostics.Trace.TraceError($"{source.Name}: {e.Message}");
                 failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
@@ -418,6 +447,28 @@ public sealed partial class WallpaperService
 
         failure?.Throw();
     }
+
+    // What a source offers for a change. A daily publisher offers its newest unseen picture; the others, any
+    // unseen one.
+    private IEnumerable<Photo> Candidates(IPhotoSource source, IReadOnlyList<Photo> photos, bool unseenDailyOnly)
+    {
+        if (!source.PublishesDaily)
+        {
+            return InOrder(source, photos, State);
+        }
+
+        var history = State.History.ToList();
+        // Only the feed's newest, not the newest that isn't hidden: older ones count as unseen again once they
+        // drop out of the history.
+        return unseenDailyOnly
+            ? photos.Where(p => p.Id == _feedNewest[source.Id]).Where(p => !history.Contains(Key(source, p)) && !_unfit.Contains(Key(source, p))).ToList()
+            : photos.OrderBy(p => history.LastIndexOf(Key(source, p))).ToList();
+    }
+
+    private static bool IsSourceFailure(Exception e, CancellationToken cancellationToken) =>
+        !cancellationToken.IsCancellationRequested && e is SourceException or HttpRequestException or IOException
+            or UnauthorizedAccessException or OperationCanceledException or System.Text.Json.JsonException
+            or System.Xml.XmlException;
 
     // Photos not shown recently in random order, then the ones shown longest ago.
     private static IEnumerable<Photo> InOrder(IPhotoSource source, IReadOnlyList<Photo> photos, AppState state)
@@ -442,7 +493,52 @@ public sealed partial class WallpaperService
 
     // Takes the first candidate that downloads and suits a desktop, so one bad picture doesn't block the rest.
     private async Task ApplyAsync(IPhotoSource source, IEnumerable<Photo> candidates, string? newestSeen,
-        CancellationToken cancellationToken, bool daily = false)
+        CancellationToken cancellationToken, bool daily = false, IEnumerable<IPhotoSource>? others = null,
+        IReadOnlyList<Photo>? spare = null, bool unseenDailyOnly = false)
+    {
+        var (found, failure) = await PickAsync(source, candidates, daily, cancellationToken);
+        if (found is { } pick)
+        {
+            // If today's picture only failed to download, don't count it as seen, so it is tried again.
+            var seen = pick.MissedNewest ? pick.Photo.Id : newestSeen;
+            var settings = Settings.Load(SettingsPath);
+            var pictures = new List<ShownPhoto> { Describe(source, pick.Photo, pick.Path) with { NewestSeenId = seen } };
+            var displays = await DisplaysAsync(settings, cancellationToken);
+            if (displays > 1)
+            {
+                // First what this source offers, then other sources in turn, and only then the rest of its list,
+                // such as the pictures of earlier days.
+                await TakeAsync(pictures, displays, source, candidates, cancellationToken);
+                await FillAsync(pictures, displays, others ?? [], settings, unseenDailyOnly, cancellationToken);
+                await TakeAsync(pictures, displays, source, OldestLast(source, spare ?? []), cancellationToken);
+            }
+
+            await ShowAsync(pictures, settings, cancellationToken);
+            return;
+        }
+
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+
+        var state = State;
+        if (daily && state.SourceId == source.Id)
+        {
+            // Nothing new suits the screen: keep what is there, and count today's as seen.
+            // Between changes more than a day apart, the change stays due, so a newer picture isn't waited on for a week.
+            var kept = state with { NewestSeenId = newestSeen, RestoredUnder = null };
+            var longWait = new ChangeSchedule(Settings.Load(SettingsPath).ChangeHours).IsLongerThanADay;
+            (longWait ? kept : kept with { ChangedOn = Today, ChangedAt = _time.GetUtcNow() }).Save(_statePath);
+            return;
+        }
+
+        throw new SourceException($"{source.Name} has no large enough picture right now.");
+    }
+
+    // The first candidate that downloads and suits a desktop. Without one, the last thing that went wrong.
+    private async Task<(Pick? Found, Exception? Failure)> PickAsync(IPhotoSource source, IEnumerable<Photo> candidates,
+        bool daily, CancellationToken cancellationToken)
     {
         (Photo Photo, string Path, long Pixels)? smaller = null;
         Exception? failure = null;
@@ -500,8 +596,7 @@ public sealed partial class WallpaperService
             var fullHd = shaped && size is { Width: >= 1920, Height: >= 1080 };
             if (!source.SkipsSmallPictures || (fullHd && (newest || size is { Width: >= 2560, Height: >= 1440 })))
             {
-                await FinishAsync(photo, path);
-                return;
+                return (new Pick(photo, path, missedNewest), null);
             }
 
             // Full HD will do if nothing better turns up.
@@ -520,45 +615,17 @@ public sealed partial class WallpaperService
             }
         }
 
-        if (smaller is { } best)
-        {
-            await FinishAsync(best.Photo, best.Path);
-            return;
-        }
-
-        if (failure is not null)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
-        }
-
-        var state = State;
-        if (daily && state.SourceId == source.Id)
-        {
-            // Nothing new suits the screen: keep what is there, and count today's as seen.
-            // Between changes more than a day apart, the change stays due, so a newer picture isn't waited on for a week.
-            var kept = state with { NewestSeenId = newestSeen, RestoredUnder = null };
-            var longWait = new ChangeSchedule(Settings.Load(SettingsPath).ChangeHours).IsLongerThanADay;
-            (longWait ? kept : kept with { ChangedOn = Today, ChangedAt = _time.GetUtcNow() }).Save(_statePath);
-            return;
-        }
-
-        throw new SourceException($"{source.Name} has no large enough picture right now.");
-
-        async Task FinishAsync(Photo photo, string path)
-        {
-            // If today's picture only failed to download, don't count it as seen, so it is tried again.
-            var seen = missedNewest ? photo.Id : newestSeen;
-
-            await ShowAsync(source, photo, path, seen, cancellationToken);
-        }
+        return smaller is { } best ? (new Pick(best.Photo, best.Path, missedNewest), null) : (null, failure);
     }
+
+    private sealed record Pick(Photo Photo, string Path, bool MissedNewest);
 
     // The picture on screen is never deleted, even if it wouldn't be chosen now.
     private void Discard(string path)
     {
         try
         {
-            if (Path.GetFileName(path) != State.FileName)
+            if (!OnScreenFiles(State).Contains(Path.GetFileName(path)))
             {
                 File.Delete(path);
             }
@@ -583,45 +650,26 @@ public sealed partial class WallpaperService
         return path;
     }
 
-    private async Task ShowAsync(IPhotoSource source, Photo photo, string path, string? newestSeen, CancellationToken cancellationToken)
+    private async Task ShowAsync(IReadOnlyList<ShownPhoto> pictures, Settings settings, CancellationToken cancellationToken)
     {
-        var key = Key(source, photo);
-        var name = Path.GetFileName(path);
-
         // Asked to keep the picture while this one was downloading.
         if (_automatic && _keepRequested && HasPicture(State) && !IsHidden(State))
         {
             return;
         }
 
-        await SetFileAsync(name, Settings.Load(SettingsPath).FillScreen, cancellationToken);
+        await SetScreenAsync(pictures, settings, cancellationToken);
 
         var state = State;
-        var history = state.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
-        var dailyShownOn = new Dictionary<string, DateOnly>(state.DailyShownOn);
-        // Only the feed's newest uses up a daily source's turn, and not as a repeat: today's may not be out yet.
-        if (source.PublishesDaily && photo.Id == _feedNewest.GetValueOrDefault(source.Id) && !state.History.Contains(key))
-        {
-            dailyShownOn[source.Id] = Today;
-        }
-
+        var (history, dailyShownOn) = Seen(state, pictures);
         new AppState
         {
-            SourceId = source.Id,
-            PhotoId = photo.Id,
-            FileName = name,
-            HiddenKey = HiddenKey(source, photo),
-            Title = photo.Title,
-            Credit = photo.Credit,
-            Description = photo.Description,
-            InfoUrl = photo.InfoUrl,
             ChangedOn = Today,
             ChangedAt = _time.GetUtcNow(),
             DailyShownOn = dailyShownOn,
-            NewestSeenId = newestSeen,
             History = history,
-            Earlier = Remember(state, name),
-        }.Save(_statePath);
+            Earlier = Remember(state, pictures),
+        }.Showing(pictures).Save(_statePath);
         Prune();
     }
 

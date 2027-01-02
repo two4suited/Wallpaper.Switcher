@@ -1,0 +1,171 @@
+namespace Wallpaper.Core;
+
+// A picture for each display. The pictures are kept in the order of the displays, and with the option off there is
+// only ever one of them.
+public sealed partial class WallpaperService
+{
+    // Enough for any desk, and few enough for a menu. Displays past these repeat pictures.
+    public const int MaxDisplays = 8;
+
+    // Set while the screen may not show what was saved, so that the next refresh sets it.
+    private bool _unset;
+
+    // What could not be filled, so that setting the screen again doesn't ask the sources every time.
+    private string? _unfilled;
+
+    // As last asked. Pictures past these are kept for a display that comes back, but aren't on screen.
+    private int _displays = MaxDisplays;
+
+    /// <summary>The pictures on screen.</summary>
+    public IReadOnlyList<ShownPhoto> OnScreen => [.. State.Shown.Take(_displays)];
+
+    private async Task<int> DisplaysAsync(Settings settings, CancellationToken cancellationToken) =>
+        _displays = settings.PicturePerDisplay
+            ? Math.Clamp(await _setter.CountDisplaysAsync(cancellationToken), 1, MaxDisplays)
+            : 1;
+
+    // Includes those kept for a display that has gone, so cleaning up leaves them too.
+    private static HashSet<string> OnScreenFiles(AppState state) =>
+        [.. state.Shown.Select(p => p.FileName).Append(state.FileName ?? "")];
+
+    // Makes the saved pictures match the option and the displays, without counting as a change. True if it did
+    // anything, so the screen needs setting.
+    private async Task<bool> FitAsync(Settings settings, bool retry, CancellationToken cancellationToken)
+    {
+        var displays = await DisplaysAsync(settings, cancellationToken);
+        var state = State;
+        var shown = state.Shown;
+        if (!settings.PicturePerDisplay)
+        {
+            if (state.More.Count == 0)
+            {
+                return false;
+            }
+
+            (state with { More = [] }).Save(_statePath);
+            return true;
+        }
+
+        var hidden = LoadHidden();
+        var pictures = shown.Where(p => IsDownloaded(p) && !hidden.Contains(HiddenKey(p))).ToList();
+        // With none left, the next change replaces them.
+        if (pictures.Count == 0)
+        {
+            return false;
+        }
+
+        var attempt = $"{pictures[0].FileName}:{pictures.Count}:{displays}";
+        if (pictures.Count < displays && (retry || attempt != _unfilled))
+        {
+            await FillAsync(pictures, displays, FillOrder(settings, pictures[0].SourceId), settings, false, cancellationToken);
+            _unfilled = pictures.Count < displays ? $"{pictures[0].FileName}:{pictures.Count}:{displays}" : null;
+        }
+
+        if (pictures.SequenceEqual(shown))
+        {
+            return false;
+        }
+
+        SaveAdjusted(pictures);
+        return true;
+    }
+
+    // Saves other pictures for the same change.
+    private void SaveAdjusted(IReadOnlyList<ShownPhoto> pictures)
+    {
+        var state = State;
+        var added = pictures.Except(state.Shown).ToList();
+        var (history, dailyShownOn) = Seen(state, added);
+        (state.Showing(pictures) with { History = history, DailyShownOn = dailyShownOn }).Save(_statePath);
+    }
+
+    // The history and daily turns once these have been shown.
+    private (List<string> History, Dictionary<string, DateOnly> DailyShownOn) Seen(AppState state, IReadOnlyList<ShownPhoto> pictures)
+    {
+        var history = state.History.ToList();
+        var dailyShownOn = new Dictionary<string, DateOnly>(state.DailyShownOn);
+        foreach (var picture in pictures)
+        {
+            var key = $"{picture.SourceId}:{picture.PhotoId}";
+            // Only the feed's newest uses up a daily source's turn, and not as a repeat: today's may not be out yet.
+            if (Sources.Any(s => s.Id == picture.SourceId && s.PublishesDaily)
+                && picture.PhotoId == _feedNewest.GetValueOrDefault(picture.SourceId) && !state.History.Contains(key))
+            {
+                dailyShownOn[picture.SourceId] = Today;
+            }
+
+            history.Remove(key);
+            history.Add(key);
+        }
+
+        return (history.TakeLast(HistoryLength).ToList(), dailyShownOn);
+    }
+
+    // The chosen sources, with this one first if it still is chosen.
+    private IEnumerable<IPhotoSource> FillOrder(Settings settings, string sourceId)
+    {
+        var selected = Selected(settings);
+        return selected.Any(s => s.Id == sourceId)
+            ? selected.Where(s => s.Id == sourceId).Concat(InTurn(selected, sourceId).Where(s => s.Id != sourceId))
+            : InTurn(selected, sourceId);
+    }
+
+    // Adds pictures from these sources in order until there are enough, asking each at most once.
+    private async Task FillAsync(List<ShownPhoto> pictures, int count, IEnumerable<IPhotoSource> turn, Settings settings,
+        bool unseenDailyOnly, CancellationToken cancellationToken)
+    {
+        var listed = new List<(IPhotoSource Source, IReadOnlyList<Photo> Photos)>();
+        foreach (var source in turn)
+        {
+            if (pictures.Count >= count)
+            {
+                return;
+            }
+
+            try
+            {
+                var photos = await FetchAsync(source, settings, cancellationToken);
+                listed.Add((source, photos));
+                await TakeAsync(pictures, count, source, Candidates(source, photos, unseenDailyOnly), cancellationToken);
+            }
+            catch (Exception e) when (IsSourceFailure(e, cancellationToken))
+            {
+                // The displays it would have filled get another source's, or repeat one.
+                System.Diagnostics.Trace.TraceError($"{source.Name}: {e.Message}");
+            }
+        }
+
+        // Not enough that is new, so earlier days will do.
+        foreach (var (source, photos) in listed)
+        {
+            await TakeAsync(pictures, count, source, OldestLast(source, photos), cancellationToken);
+        }
+    }
+
+    // Adds different pictures from these, as far as they go. One that fails is passed over.
+    private async Task TakeAsync(List<ShownPhoto> pictures, int count, IPhotoSource source, IEnumerable<Photo> candidates,
+        CancellationToken cancellationToken)
+    {
+        while (pictures.Count < count)
+        {
+            var taken = pictures.Where(p => p.SourceId == source.Id).Select(p => p.PhotoId).ToHashSet();
+            var (found, _) = await PickAsync(source, candidates.Where(p => !taken.Contains(p.Id)), false, cancellationToken);
+            if (found is null)
+            {
+                return;
+            }
+
+            pictures.Add(Describe(source, found.Photo, found.Path));
+        }
+    }
+
+    // Unseen ones in the order listed, then the ones shown longest ago.
+    private IEnumerable<Photo> OldestLast(IPhotoSource source, IReadOnlyList<Photo> photos)
+    {
+        var history = State.History.ToList();
+        return photos.OrderBy(p => history.LastIndexOf(Key(source, p))).ToList();
+    }
+
+    private static ShownPhoto Describe(IPhotoSource source, Photo photo, string path) => new(source.Id, photo.Id,
+        Path.GetFileName(path), photo.Title, photo.Credit, photo.Description, photo.InfoUrl, null, HiddenKey(source, photo));
+}

@@ -34,6 +34,7 @@ public static class SettingsForm
         PhotoFolder = edited.PhotoFolder != shown.PhotoFolder ? edited.PhotoFolder.Trim() : current.PhotoFolder,
         AutoUpdate = edited.AutoUpdate != shown.AutoUpdate ? edited.AutoUpdate : current.AutoUpdate,
         FillScreen = edited.FillScreen != shown.FillScreen ? edited.FillScreen : current.FillScreen,
+        PicturePerDisplay = edited.PicturePerDisplay != shown.PicturePerDisplay ? edited.PicturePerDisplay : current.PicturePerDisplay,
         ChangeHours = edited.ChangeHours != shown.ChangeHours ? edited.ChangeHours : current.ChangeHours,
         CleanupDays = edited.CleanupDays != shown.CleanupDays ? edited.CleanupDays : current.CleanupDays,
     };

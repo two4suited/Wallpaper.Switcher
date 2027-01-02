@@ -1,0 +1,303 @@
+using Wallpaper.Core;
+
+namespace Wallpaper.Core.Tests;
+
+public sealed class PerDisplayTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory().FullName;
+    private readonly FakeSetter _setter = new() { Displays = 2 };
+    private readonly FakeClock _clock = new();
+    private readonly FakeSource _daily = new("daily", true, "20261226", "20261225", "20261224", "20261223");
+    private readonly FakeSource _pool = new("pool", false, "a", "b", "c", "d", "e", "f");
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private WallpaperService Create(string source = "pool", bool perDisplay = true, int hours = 24)
+    {
+        var service = new WallpaperService(new HttpClient(new FakeHandler(_ => FakeHandler.Image())), _setter,
+            [_daily, _pool], _root, Path.Combine(_root, "favorites"), _clock);
+        new Settings { Source = source, PicturePerDisplay = perDisplay, ChangeHours = hours }.Save(service.SettingsPath);
+        return service;
+    }
+
+    private static string[] Ids(WallpaperService service) => [.. service.OnScreen.Select(p => p.PhotoId)];
+
+    private string[] Files(WallpaperService service) =>
+        [.. service.OnScreen.Select(p => Path.Combine(_root, "images", p.FileName))];
+
+    [Fact]
+    public async Task Off_by_default_shows_one_picture_without_asking_about_displays()
+    {
+        var service = Create(perDisplay: false);
+        await service.RefreshAsync();
+
+        Assert.False(new Settings().PicturePerDisplay);
+        Assert.Single(service.OnScreen);
+        Assert.Empty(service.State.More);
+        Assert.Single(_setter.Screens.Distinct());
+        Assert.Equal(0, _setter.Counts);
+    }
+
+    [Fact]
+    public async Task Each_display_gets_its_own_picture_from_one_request()
+    {
+        _setter.Displays = 3;
+        var service = Create();
+
+        await service.RefreshAsync();
+
+        Assert.Equal(3, Ids(service).Distinct().Count());
+        Assert.Equal(Files(service), _setter.Screens);
+        Assert.Equal(1, _pool.Fetches);
+        Assert.Equal(3, service.State.History.Count);
+    }
+
+    [Fact]
+    public async Task A_daily_source_fills_the_other_displays_with_earlier_days()
+    {
+        var service = Create("daily");
+
+        await service.RefreshAsync();
+        Assert.Equal(["20261226", "20261225"], Ids(service));
+
+        await service.RefreshAsync();
+        Assert.Single(_setter.Applied);
+
+        await service.NextAsync();
+        Assert.Equal(["20261224", "20261223"], Ids(service));
+
+        _clock.Now = _clock.Now.AddDays(1);
+        _daily.Photos = ["20261227", .. _daily.Photos];
+        await service.RefreshAsync();
+        Assert.Equal("20261227", Ids(service)[0]);
+        Assert.Equal(2, Ids(service).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Between_daily_turns_only_the_newest_is_taken_and_others_fill_in()
+    {
+        var service = Create("daily,pool", hours: 1);
+
+        await service.RefreshAsync();
+        _clock.Now = _clock.Now.AddHours(1);
+        await service.RefreshAsync();
+        Assert.All(service.OnScreen, p => Assert.Equal("pool", p.SourceId));
+
+        _daily.Photos = ["20261227", .. _daily.Photos];
+        _clock.Now = _clock.Now.AddDays(1);
+        await service.RefreshAsync();
+
+        // The daily source gives its newest only; the next source fills the other display.
+        Assert.Equal("20261227", Ids(service)[0]);
+        Assert.Equal("pool", service.OnScreen[1].SourceId);
+        Assert.Equal(_clock.Now.Date, service.State.DailyShownOn["daily"].ToDateTime(default));
+
+        for (var hour = 0; hour < 3; hour++)
+        {
+            _clock.Now = _clock.Now.AddHours(1);
+            await service.RefreshAsync();
+            Assert.All(service.OnScreen, p => Assert.Equal("pool", p.SourceId));
+        }
+    }
+
+    [Fact]
+    public async Task With_too_few_pictures_they_repeat_and_the_source_is_not_asked_again_on_every_reapply()
+    {
+        _pool.Photos = ["a"];
+        var service = Create();
+
+        await service.RefreshAsync();
+        Assert.Single(service.OnScreen);
+        Assert.Equal(2, _setter.Screens.Length);
+        await service.ReapplyAsync();
+        var fetches = _pool.Fetches;
+        await service.ReapplyAsync();
+        await service.ReapplyAsync();
+
+        Assert.Equal(fetches, _pool.Fetches);
+    }
+
+    [Fact]
+    public async Task A_new_display_gets_a_picture_and_the_others_keep_theirs()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        await service.SetKeepPictureAsync(true);
+        var before = Ids(service);
+        var changedAt = service.State.ChangedAt;
+        _clock.Now = _clock.Now.AddHours(1);
+
+        _setter.Displays = 3;
+        await service.ReapplyAsync();
+
+        Assert.Equal(before, Ids(service).Take(2));
+        Assert.Equal(3, Ids(service).Distinct().Count());
+        Assert.Equal(changedAt, service.State.ChangedAt);
+        Assert.Equal(Files(service), _setter.Screens);
+    }
+
+    [Fact]
+    public async Task A_display_that_comes_back_gets_its_picture_again()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        var both = Ids(service);
+
+        _setter.Displays = 1;
+        await service.ReapplyAsync();
+        Assert.Equal(both.Take(1), Ids(service));
+
+        _setter.Displays = 2;
+        await service.ReapplyAsync();
+        Assert.Equal(both, Ids(service));
+        Assert.Equal(1, _pool.Fetches);
+    }
+
+    [Fact]
+    public async Task Turning_the_option_on_and_off_takes_effect_at_once()
+    {
+        var service = Create(perDisplay: false);
+        await service.RefreshAsync();
+        var first = service.State.PhotoId;
+
+        await service.UpdateSettingsAsync(s => s with { PicturePerDisplay = true });
+        await service.ReapplyAsync();
+        Assert.Equal(first, Ids(service)[0]);
+        Assert.Equal(2, _setter.Screens.Distinct().Count());
+
+        await service.UpdateSettingsAsync(s => s with { PicturePerDisplay = false });
+        await service.ReapplyAsync();
+        Assert.Equal([first!], Ids(service));
+        Assert.Empty(service.State.More);
+        Assert.Single(_setter.Screens.Distinct());
+    }
+
+    [Fact]
+    public async Task Previous_restores_the_previous_set()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        var first = Ids(service);
+        var screens = _setter.Screens;
+        await service.NextAsync();
+        Assert.True(service.CanGoBack);
+
+        await service.PreviousAsync();
+
+        Assert.Equal(first, Ids(service));
+        Assert.Equal(screens, _setter.Screens);
+        Assert.False(service.CanGoBack);
+    }
+
+    [Fact]
+    public async Task Hiding_one_picture_replaces_it_and_leaves_the_others()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        await service.NextAsync();
+        var shown = service.OnScreen;
+
+        await service.HideAsync(shown[1]);
+
+        Assert.Equal(shown[0].PhotoId, Ids(service)[0]);
+        Assert.NotEqual(shown[1].PhotoId, Ids(service)[1]);
+        Assert.Equal(Files(service), _setter.Screens);
+
+        await service.PreviousAsync();
+        Assert.DoesNotContain(shown[1].PhotoId, Ids(service));
+        for (var i = 0; i < 8; i++)
+        {
+            await service.NextAsync();
+            Assert.DoesNotContain(shown[1].PhotoId, Ids(service));
+        }
+    }
+
+    [Fact]
+    public async Task Hiding_the_first_picture_puts_the_replacement_in_its_place()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        var shown = service.OnScreen;
+
+        await service.HideAsync();
+
+        Assert.Equal(shown[1].PhotoId, Ids(service)[1]);
+        Assert.NotEqual(shown[0].PhotoId, service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_hidden_picture_leaves_the_screen_even_with_the_source_down()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        var shown = service.OnScreen;
+        _pool.Error = new SourceException("Down.");
+
+        await service.HideAsync(shown[1]);
+
+        Assert.Equal([shown[0].PhotoId], Ids(service));
+        Assert.Single(_setter.Screens.Distinct());
+
+        _pool.Error = null;
+        await service.RefreshAsync();
+        Assert.Equal(2, Ids(service).Length);
+        Assert.DoesNotContain(shown[1].PhotoId, Ids(service));
+    }
+
+    [Fact]
+    public async Task A_screen_that_could_not_be_set_after_hiding_is_set_by_the_next_refresh()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        _setter.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.HideAsync(service.OnScreen[1]));
+
+        _setter.Fail = false;
+        await service.RefreshAsync();
+
+        Assert.Equal(Files(service), _setter.Screens);
+    }
+
+    [Fact]
+    public async Task Keep_keeps_every_picture()
+    {
+        var service = Create(hours: 1);
+        await service.RefreshAsync();
+        await service.SetKeepPictureAsync(true);
+        var kept = Ids(service);
+        _clock.Now = _clock.Now.AddDays(30);
+
+        await service.RefreshAsync();
+
+        Assert.Equal(kept, Ids(service));
+        Assert.All(Files(service), f => Assert.True(File.Exists(f)));
+    }
+
+    [Fact]
+    public async Task Cleaning_up_spares_every_picture_on_screen_and_favorites_take_any_of_them()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        await service.NextAsync();
+        var current = Files(service);
+
+        Assert.True(File.Exists(service.SaveFavorite(service.OnScreen[1])));
+        var found = await service.FindCleanupAsync(null);
+        Assert.Equal(2, await service.DeleteAsync(found));
+
+        Assert.Equal(current.Order(), Directory.GetFiles(Path.Combine(_root, "images")).Order());
+    }
+
+    [Fact]
+    public async Task A_state_saved_before_this_option_still_loads()
+    {
+        var service = Create();
+        File.WriteAllText(Path.Combine(_root, "state.json"),
+            """{"SourceId":"pool","PhotoId":"a","FileName":"pool-0.jpg","Earlier":[{"SourceId":"pool","PhotoId":"b","FileName":"pool-1.jpg","Title":"","Credit":"","Description":""}],"More":null}""");
+
+        Assert.Equal("a", Assert.Single(service.State.Shown).PhotoId);
+        Assert.Null(service.State.Earlier[0].More);
+        await service.NextAsync();
+        Assert.Equal(2, Ids(service).Length);
+    }
+}

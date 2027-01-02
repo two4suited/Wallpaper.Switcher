@@ -31,9 +31,10 @@ public sealed partial class WallpaperService
         await Locked(() =>
         {
             // Listed a while ago, so check again that none has become the wallpaper.
-            var current = State.FileName;
+            var state = State;
+            var current = OnScreenFiles(state);
             deleted = cleanup.Files.Count(f =>
-                !(Path.GetDirectoryName(f) == _cacheFolder && (current is null || Path.GetFileName(f) == current)) && TryDelete(f));
+                !(Path.GetDirectoryName(f) == _cacheFolder && (state.FileName is null || current.Contains(Path.GetFileName(f)))) && TryDelete(f));
             return Task.CompletedTask;
         }, cancellationToken);
         return deleted;
@@ -41,15 +42,16 @@ public sealed partial class WallpaperService
 
     private Cleanup Find(int? olderThanDays, bool favorites)
     {
-        var current = State.FileName;
+        var state = State;
+        var current = OnScreenFiles(state);
         // A huge number typed into the file means "never", not an impossible date.
         var limit = olderThanDays is { } days ? _time.GetUtcNow().UtcDateTime.AddDays(-Math.Clamp(days, 0, 36_500)) : DateTime.MaxValue;
         var photoFolder = PhotoFolder();
         var files = new List<FileInfo>();
         // With the state unreadable there is no telling which download is on screen, so none of them go.
-        if (current is not null && Directory.Exists(_cacheFolder) && !Same(_cacheFolder, photoFolder))
+        if (state.FileName is not null && Directory.Exists(_cacheFolder) && !Same(_cacheFolder, photoFolder))
         {
-            files.AddRange(new DirectoryInfo(_cacheFolder).GetFiles().Where(f => f.Name != current && f.LastWriteTimeUtc < limit));
+            files.AddRange(new DirectoryInfo(_cacheFolder).GetFiles().Where(f => !current.Contains(f.Name) && f.LastWriteTimeUtc < limit));
         }
 
         // Only files this app saved: the folder is in the user's Pictures and may hold their own.
@@ -80,14 +82,15 @@ public sealed partial class WallpaperService
                 }
             }
 
-            var current = State.FileName;
-            if (current is null || Same(_cacheFolder, PhotoFolder()))
+            var state = State;
+            var current = OnScreenFiles(state);
+            if (state.FileName is null || Same(_cacheFolder, PhotoFolder()))
             {
                 return;
             }
 
-            foreach (var file in new DirectoryInfo(_cacheFolder).GetFiles().Where(f => f.Name != current)
-                .OrderByDescending(f => f.LastWriteTimeUtc).Skip(CacheLength - 1))
+            foreach (var file in new DirectoryInfo(_cacheFolder).GetFiles().Where(f => !current.Contains(f.Name))
+                .OrderByDescending(f => f.LastWriteTimeUtc).Skip(CacheLength - state.Shown.Count))
             {
                 TryDelete(file.FullName);
             }
