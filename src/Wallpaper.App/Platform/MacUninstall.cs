@@ -15,17 +15,18 @@ internal static class MacUninstall
     private const string TrashScript = """
         ObjC.import('Foundation');
         function run(argv) {
-            var error = Ref();
+            var error = $();
             var url = $.NSURL.fileURLWithPath(argv[0]);
             if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, null, error)) {
-                throw new Error(ObjC.unwrap(error[0].localizedDescription));
+                throw new Error(ObjC.unwrap(error.localizedDescription));
             }
         }
         """;
 
-    // Waits for the app to exit, given its process id, then runs the script on the bundle.
+    // Waits for the app to exit, given its process id, then runs the script on the bundle. Nothing is left to
+    // report a failure to, so the app is then shown in the Finder to be dragged to the Trash.
     private const string AfterExit =
-        "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/osascript -l JavaScript -e \"$2\" \"$3\"";
+        "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/osascript -l JavaScript -e \"$2\" \"$3\" || /usr/bin/open -R \"$3\"";
 
     /// <summary>The app bundle that is running, or null where there is nothing to uninstall.</summary>
     public static string? Bundle =>
@@ -37,7 +38,9 @@ internal static class MacUninstall
     /// </summary>
     public static void Run(IStartupRegistration startup)
     {
-        var bundle = Bundle ?? throw new SourceException("This copy isn't an installed app.");
+        var bundle = Bundle ?? throw new SourceException(OperatingSystem.IsWindows()
+            ? "Uninstall it in Windows under Settings > Apps."
+            : "This copy isn't an installed app.");
 
         // Found out now, while there is still someone to tell: a disk image, say.
         if (!Installer.CanReplace(bundle))

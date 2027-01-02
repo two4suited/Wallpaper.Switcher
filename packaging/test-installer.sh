@@ -21,6 +21,19 @@ if [[ $rid == win-* ]]; then
   [[ $("$exe" --version | tr -d '\r') == "$version" ]] || fail "The installed app doesn't start."
   [[ -f $shortcut ]] || fail "There is no Start menu entry."
 
+  # Installing over a running copy, then uninstalling one, is the usual case for a tray app.
+  running() { tasklist /FI "IMAGENAME eq WallpaperSwitcher.exe" | grep -q WallpaperSwitcher; }
+  start() {
+    "$exe" >/dev/null 2>&1 &
+    sleep 10
+    running || fail "The installed app didn't stay running."
+  }
+  start
+  "$folder/WallpaperSwitcher-$version-$rid-setup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+  if running; then fail "Installing over a running app didn't stop it."; fi
+  [[ $("$exe" --version | tr -d '\r') == "$version" ]] || fail "Installing over a running app broke it."
+  start
+
   reg add "$run" /v Wallpaper.Switcher /d "$(cygpath -w "$exe")" /f >/dev/null
   "$app/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
   # The uninstaller carries on from a copy of itself, so wait for it.
@@ -29,6 +42,7 @@ if [[ $rid == win-* ]]; then
     sleep 1
   done
   [[ ! -e $app ]] || fail "Uninstalling left files behind."
+  if running; then fail "Uninstalling left the app running."; fi
   [[ ! -e $shortcut ]] || fail "Uninstalling left the Start menu entry."
   if reg query "$run" /v Wallpaper.Switcher >/dev/null 2>&1; then
     fail "Uninstalling left the start-at-login entry."

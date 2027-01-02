@@ -32,10 +32,6 @@ Name: "{userprograms}\Wallpaper Switcher"; Filename: "{app}\WallpaperSwitcher.ex
 [Run]
 Filename: "{app}\WallpaperSwitcher.exe"; Description: "Start Wallpaper Switcher"; Flags: nowait postinstall skipifsilent
 
-[UninstallRun]
-; The app has no window to ask to close, and its file can't be deleted while it runs.
-Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WallpaperSwitcher.exe"; Flags: runhidden; RunOnceId: "StopApp"
-
 [UninstallDelete]
 ; What self-update may have left beside the app.
 Type: files; Name: "{app}\WallpaperSwitcher.exe.update-old"
@@ -47,12 +43,37 @@ const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunValue = 'Wallpaper.Switcher';
 
+// The app has no window to ask to close, and its file can't be deleted while it runs. Stops the installed copy
+// only, and waits until its file is free: Inno tries each delete once.
+procedure StopApp;
+var
+  Exe, Quoted, Command: String;
+  Code, Attempt: Integer;
+begin
+  Exe := ExpandConstant('{app}\WallpaperSwitcher.exe');
+  Quoted := Exe;
+  StringChangeEx(Quoted, '''', '''''', True);
+  Command := 'Get-Process WallpaperSwitcher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' + Quoted +
+    ''' } | Stop-Process -Force -PassThru | Wait-Process -Timeout 10';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -Command "' + Command + '"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+  for Attempt := 1 to 20 do
+  begin
+    if not FileExists(Exe) or DeleteFile(Exe) then
+      Break;
+    Sleep(500);
+  end;
+end;
+
 // Removes the start-at-login entry, unless it starts a copy somewhere else.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command: String;
 begin
-  if (CurUninstallStep = usUninstall) and RegQueryStringValue(HKEY_CURRENT_USER, RunKey, RunValue, Command) then
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  StopApp;
+  if RegQueryStringValue(HKEY_CURRENT_USER, RunKey, RunValue, Command) then
     if Pos(Lowercase(ExpandConstant('{app}\')), Lowercase(Command)) > 0 then
       RegDeleteValue(HKEY_CURRENT_USER, RunKey, RunValue);
 end;

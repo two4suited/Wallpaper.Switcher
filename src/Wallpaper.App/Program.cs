@@ -29,6 +29,7 @@ internal static class Program
         if (instance is null)
         {
             Console.Error.WriteLine("Wallpaper Switcher is already running, or its lock file can't be opened.");
+            Environment.ExitCode = args is ["--uninstall"] ? 1 : 0;
             return;
         }
 

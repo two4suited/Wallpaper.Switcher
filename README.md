@@ -15,8 +15,8 @@ Download the installer for your computer from the [latest release](https://githu
 
 Macs need macOS 14 or later. The downloads include .NET, and they are not signed by a registered developer, so each system warns you the first time. `SHA256SUMS` lists their checksums.
 
-- **Windows:** run the setup program. If SmartScreen stops it, choose **More info**, then **Run anyway**. It installs for you only, needs no administrator, and adds **Wallpaper Switcher** to the Start menu.
-- **macOS:** open the disk image and drag **Wallpaper Switcher** to Applications. Open it from there, then allow it under **System Settings > Privacy & Security** with **Open Anyway**.
+- **Windows:** run the setup program. If SmartScreen stops it, choose **More info**, then **Run anyway**. It installs for you only, needs no administrator, and adds **Wallpaper Switcher** to the Start menu. If you already run a copy you unzipped yourself, quit and delete it first, then turn **Start at login** on again.
+- **macOS:** open the disk image and drag **Wallpaper Switcher** to Applications. If your account isn't an administrator, drag it to an Applications folder in your home folder instead (create it if needed), so the app can update and uninstall itself. Open it from there, then allow it under **System Settings > Privacy & Security** with **Open Anyway**.
 
 Then choose **Start at login** from the menu if you want it. The menu also shows the version.
 

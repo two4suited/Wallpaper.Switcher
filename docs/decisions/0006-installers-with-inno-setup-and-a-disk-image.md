@@ -30,7 +30,7 @@ A dragged app has no uninstaller, so the app has **Uninstall...** in Settings, w
 
 ### Consequences
 
-* Good, because installing and uninstalling need no administrator.
+* Good, because installing and uninstalling need no administrator on Windows, or on a Mac administrator's account. Other Mac users install into their own Applications folder.
 * Good, because the zips and self-update are unchanged. The installers are added to the signed checksums.
 * Bad, because Windows keeps showing the installed version after a self-update.
 * Bad, because dragging the Mac app to the Trash leaves its login entry, which then starts nothing.
