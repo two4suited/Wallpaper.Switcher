@@ -408,6 +408,17 @@ public sealed partial class WallpaperService
         return result;
     }
 
+    private bool? KeepAskedFor
+    {
+        get
+        {
+            lock (_keepLock)
+            {
+                return _keepRequested;
+            }
+        }
+    }
+
     /// <summary>Whether the picture is to be kept: the choice last asked for, even if it isn't saved yet.</summary>
     public bool KeepPicture
     {
@@ -436,7 +447,7 @@ public sealed partial class WallpaperService
         try
         {
             // The latest choice, not this call's own, so the order the waiting calls are let in doesn't matter.
-            await UpdateSettingsAsync(s => s with { KeepPicture = _keepRequested ?? keep }, cancellationToken);
+            await UpdateSettingsAsync(s => s with { KeepPicture = KeepAskedFor ?? keep }, cancellationToken);
         }
         finally
         {
@@ -737,7 +748,7 @@ public sealed partial class WallpaperService
     private async Task ShowAsync(IReadOnlyList<ShownPhoto> pictures, Settings settings, CancellationToken cancellationToken)
     {
         // Asked to keep the picture while this one was downloading.
-        if (_automatic && _keepRequested == true && CanKeep(State, settings) && !IsHidden(State))
+        if (_automatic && KeepAskedFor == true && CanKeep(State, settings) && !IsHidden(State))
         {
             return;
         }

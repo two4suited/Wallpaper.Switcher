@@ -214,4 +214,26 @@ public sealed class ScheduleInteractionTests : IDisposable
         Assert.False(service.KeepPicture);
         Assert.False(Settings.Load(service.SettingsPath).KeepPicture);
     }
+
+    [Fact]
+    public async Task Once_saved_the_keep_choice_follows_the_settings()
+    {
+        var service = Create("pool", 1);
+        await service.SetKeepPictureAsync(true);
+
+        await service.UpdateSettingsAsync(s => s with { KeepPicture = false });
+
+        Assert.False(service.KeepPicture);
+    }
+
+    [Fact]
+    public async Task A_keep_that_cannot_be_saved_is_forgotten()
+    {
+        var service = Create("pool", 1);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.SetKeepPictureAsync(true, new CancellationToken(canceled: true)));
+
+        Assert.False(service.KeepPicture);
+    }
 }
