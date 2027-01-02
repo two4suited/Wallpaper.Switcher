@@ -60,9 +60,10 @@ internal sealed class MacWallpaperSetter : IWallpaperSetter
             options.setObjectForKey($.NSColor.colorWithSRGBRedGreenBlueAlpha(0, 0, 0, 1), $.NSWorkspaceDesktopImageFillColorKey);
             var screens = $.NSScreen.screens;
             for (var i = 0; i < screens.count; i++) {
-                var error = Ref();
+                // $() is an empty NSError to fill in; reading one received through Ref() crashes osascript.
+                var error = $();
                 if (!$.NSWorkspace.sharedWorkspace.setDesktopImageURLForScreenOptionsError(url, screens.objectAtIndex(i), options, error)) {
-                    throw new Error(ObjC.unwrap(error[0].localizedDescription));
+                    throw new Error(ObjC.unwrap(error.localizedDescription));
                 }
             }
         }
