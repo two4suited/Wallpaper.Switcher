@@ -96,7 +96,7 @@ public sealed partial class App : Application
         };
         MarkPrevious();
 
-        _keep.Click += async (_, _) => await ToggleKeepPictureAsync();
+        _keep.Click += (_, _) => ToggleKeepPicture();
         MarkKeepPicture();
 
         _favorite.Click += (_, _) => SaveFavorite();
@@ -241,15 +241,12 @@ public sealed partial class App : Application
         }
     }
 
-    // The tick changes at once, though the choice is only saved after any change under way.
-    private async Task ToggleKeepPictureAsync()
+    private void ToggleKeepPicture()
     {
         try
         {
             // Throws on a file that can't be read, which a menu click shouldn't replace.
-            var saving = _service!.SetKeepPictureAsync(!_service.KeepPicture);
-            MarkKeepPicture();
-            await saving;
+            _service!.SetKeepPicture(!Settings.Load(_service.SettingsPath).KeepPicture);
         }
         catch (Exception e)
         {
@@ -264,7 +261,7 @@ public sealed partial class App : Application
     {
         try
         {
-            _keep.Header = (_service!.KeepPicture ? "\u2713 " : "") + KeepPictureText;
+            _keep.Header = (Settings.Load(_service!.SettingsPath).KeepPicture ? "\u2713 " : "") + KeepPictureText;
         }
         catch (Exception e)
         {

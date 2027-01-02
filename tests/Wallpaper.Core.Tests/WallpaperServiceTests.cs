@@ -573,7 +573,7 @@ public sealed class WallpaperServiceTests : IDisposable
         await service.RefreshAsync();
         var first = service.State.PhotoId;
         await service.NextAsync();
-        await service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
 
         await service.PreviousAsync();
         Assert.Equal(first, service.State.PhotoId);
@@ -587,7 +587,7 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.Equal(3, _setter.Applied.Count);
         Assert.True(File.Exists(_setter.Applied[^1]));
 
-        await service.SetKeepPictureAsync(false);
+        service.SetKeepPicture(false);
         await service.RefreshAsync();
         Assert.NotEqual(first, service.State.PhotoId);
     }
@@ -634,10 +634,10 @@ public sealed class WallpaperServiceTests : IDisposable
             _hold = true;
             var changing = Task.Run(() => change(CancellationToken.None));
             Assert.True(_started.Wait(TimeSpan.FromSeconds(10)));
-            var keeping = service.SetKeepPictureAsync(true);
+            service.SetKeepPicture(true);
             meanwhile?.Invoke();
             _release.Set();
-            await Task.WhenAll(changing, keeping);
+            await changing;
         }
 
         public void Dispose()

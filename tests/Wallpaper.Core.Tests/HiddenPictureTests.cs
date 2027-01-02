@@ -226,7 +226,7 @@ public sealed class HiddenPictureTests : IDisposable
     {
         var service = Create();
         await Use(service, "pool");
-        await service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
         var hidden = service.State.PhotoId;
 
         await service.HideAsync();
@@ -245,7 +245,7 @@ public sealed class HiddenPictureTests : IDisposable
         _pool.Photos = ["a"];
         var service = Create();
         await Use(service, "pool");
-        await service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
         await Assert.ThrowsAsync<SourceException>(() => service.HideAsync());
 
         _pool.Photos = ["a", "b"];
@@ -272,9 +272,9 @@ public sealed class HiddenPictureTests : IDisposable
         var release = new TaskCompletionSource();
         _pool.Hold = release.Task;
         var change = service.RefreshAsync();
-        var keep = service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
         release.SetResult();
-        await Task.WhenAll(change, keep);
+        await change;
 
         Assert.Equal(hiddenOnScreen ? "b" : "a", service.State.PhotoId);
     }

@@ -39,7 +39,7 @@ public sealed class ScheduleInteractionTests : IDisposable
     {
         var service = Create("daily,pool", hours);
         await service.RefreshAsync();
-        await service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
 
         Assert.False(await ChangesAfter(service, TimeSpan.FromDays(30)));
     }
@@ -54,11 +54,10 @@ public sealed class ScheduleInteractionTests : IDisposable
         var held = new TaskCompletionSource();
         _pool.Hold = held.Task;
         var changing = ChangesAfter(service, TimeSpan.FromHours(1));
-        var keeping = service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
         held.SetResult();
 
         Assert.False(await changing);
-        await keeping;
         Assert.Equal(before.PhotoId, service.State.PhotoId);
         Assert.Equal(before.ChangedAt, service.State.ChangedAt);
     }
@@ -194,7 +193,7 @@ public sealed class ScheduleInteractionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_second_keep_click_during_a_change_undoes_the_first()
+    public async Task A_keep_ticked_during_a_change_is_saved_at_once()
     {
         var service = Create("pool", 1);
         await service.RefreshAsync();
@@ -203,37 +202,14 @@ public sealed class ScheduleInteractionTests : IDisposable
         _pool.Hold = held.Task;
         var changing = ChangesAfter(service, TimeSpan.FromHours(1));
 
-        var first = service.SetKeepPictureAsync(!service.KeepPicture);
-        Assert.True(service.KeepPicture);
-        var second = service.SetKeepPictureAsync(!service.KeepPicture);
-        Assert.False(service.KeepPicture);
+        // Before the change is over, so that quitting now doesn't lose it.
+        service.SetKeepPicture(true);
+        Assert.True(Settings.Load(service.SettingsPath).KeepPicture);
+        service.SetKeepPicture(false);
+        Assert.False(Settings.Load(service.SettingsPath).KeepPicture);
         held.SetResult();
 
         Assert.True(await changing);
-        await Task.WhenAll(first, second);
-        Assert.False(service.KeepPicture);
         Assert.False(Settings.Load(service.SettingsPath).KeepPicture);
-    }
-
-    [Fact]
-    public async Task Once_saved_the_keep_choice_follows_the_settings()
-    {
-        var service = Create("pool", 1);
-        await service.SetKeepPictureAsync(true);
-
-        await service.UpdateSettingsAsync(s => s with { KeepPicture = false });
-
-        Assert.False(service.KeepPicture);
-    }
-
-    [Fact]
-    public async Task A_keep_that_cannot_be_saved_is_forgotten()
-    {
-        var service = Create("pool", 1);
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => service.SetKeepPictureAsync(true, new CancellationToken(canceled: true)));
-
-        Assert.False(service.KeepPicture);
     }
 }

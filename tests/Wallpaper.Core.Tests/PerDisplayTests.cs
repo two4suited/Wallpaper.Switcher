@@ -122,7 +122,7 @@ public sealed class PerDisplayTests : IDisposable
     {
         var service = Create();
         await service.RefreshAsync();
-        await service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
         var before = Ids(service);
         var changedAt = service.State.ChangedAt;
         _clock.Now = _clock.Now.AddHours(1);
@@ -263,7 +263,7 @@ public sealed class PerDisplayTests : IDisposable
     {
         var service = Create(hours: 1);
         await service.RefreshAsync();
-        await service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
         var kept = Ids(service);
         _clock.Now = _clock.Now.AddDays(30);
 
@@ -381,7 +381,7 @@ public sealed class PerDisplayTests : IDisposable
     {
         var service = Create(hours: 1);
         await service.RefreshAsync();
-        await service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
         var before = Ids(service);
         File.Delete(Files(service)[gone]);
         _clock.Now = _clock.Now.AddDays(1);
@@ -475,7 +475,7 @@ public sealed class PerDisplayTests : IDisposable
     {
         var service = Create(hours: 1);
         await service.RefreshAsync();
-        await service.SetKeepPictureAsync(true);
+        service.SetKeepPicture(true);
         var other = service.OnScreen[1];
         File.Delete(Files(service)[0]);
         File.WriteAllText(Path.Combine(_root, "hidden.json"), $"[\"pool:{other.PhotoId}\"]");

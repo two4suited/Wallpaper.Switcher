@@ -19,10 +19,8 @@ public sealed partial class WallpaperService
     // The newest picture each source listed last time, hidden or not.
     private readonly Dictionary<string, string> _feedNewest = [];
 
-    // The keep choice last asked for, while a change holds the gate and it isn't saved yet.
-    private readonly Lock _keepLock = new();
-    private bool? _keepRequested;
-    private int _keepRequests;
+    // Guards reading and rewriting the settings file, which doesn't wait for a wallpaper change.
+    private readonly Lock _settingsLock = new();
 
     // Whether the change under way is one nobody asked for. Only touched while holding the gate.
     private bool _automatic;
@@ -389,6 +387,16 @@ public sealed partial class WallpaperService
         (Settings, Settings) result = default;
         await Locked(() =>
         {
+            result = EditSettings(change);
+            return Task.CompletedTask;
+        }, cancellationToken);
+        return result;
+    }
+
+    private (Settings Before, Settings After) EditSettings(Func<Settings, Settings> change)
+    {
+        lock (_settingsLock)
+        {
             Settings before;
             try
             {
@@ -402,65 +410,15 @@ public sealed partial class WallpaperService
 
             var after = change(before);
             after.Save(SettingsPath);
-            result = (before, after);
-            return Task.CompletedTask;
-        }, cancellationToken);
-        return result;
-    }
-
-    private bool? KeepAskedFor
-    {
-        get
-        {
-            lock (_keepLock)
-            {
-                return _keepRequested;
-            }
-        }
-    }
-
-    /// <summary>Whether the picture is to be kept: the choice last asked for, even if it isn't saved yet.</summary>
-    public bool KeepPicture
-    {
-        get
-        {
-            lock (_keepLock)
-            {
-                return _keepRequested ?? Settings.Load(SettingsPath).KeepPicture;
-            }
+            return (before, after);
         }
     }
 
     /// <summary>
-    /// Keeps the picture on screen, or stops keeping it. Takes effect at once: <see cref="KeepPicture"/> says so and a
-    /// scheduled change already under way leaves the picture alone, though the choice is only saved when that change
-    /// is over.
+    /// Keeps the picture on screen, or stops keeping it. Saved at once, without waiting for a change under way, so
+    /// that quitting can't lose it; a scheduled change still downloading then leaves the picture alone.
     /// </summary>
-    public async Task SetKeepPictureAsync(bool keep, CancellationToken cancellationToken = default)
-    {
-        lock (_keepLock)
-        {
-            _keepRequested = keep;
-            _keepRequests++;
-        }
-
-        try
-        {
-            // The latest choice, not this call's own, so the order the waiting calls are let in doesn't matter.
-            await UpdateSettingsAsync(s => s with { KeepPicture = KeepAskedFor ?? keep }, cancellationToken);
-        }
-        finally
-        {
-            lock (_keepLock)
-            {
-                // Once the last one is done, the saved setting says it.
-                if (--_keepRequests == 0)
-                {
-                    _keepRequested = null;
-                }
-            }
-        }
-    }
+    public void SetKeepPicture(bool keep) => EditSettings(s => s with { KeepPicture = keep });
 
     /// <summary>
     /// Copies an image, by default the current one, to the favorites folder and returns the new path, or null if
@@ -748,7 +706,7 @@ public sealed partial class WallpaperService
     private async Task ShowAsync(IReadOnlyList<ShownPhoto> pictures, Settings settings, CancellationToken cancellationToken)
     {
         // Asked to keep the picture while this one was downloading.
-        if (_automatic && KeepAskedFor == true && CanKeep(State, settings) && !IsHidden(State))
+        if (_automatic && Settings.Load(SettingsPath).KeepPicture && CanKeep(State, settings) && !IsHidden(State))
         {
             return;
         }
