@@ -45,7 +45,12 @@ public sealed partial class App
                     SaveSettingsAsync(edited, startAtLogin == startedAtLogin ? null : startAtLogin),
                     new PictureActions(
                         (days, favorites) => _service!.FindCleanupAsync(days, favorites),
-                        cleanup => _service!.DeleteAsync(cleanup),
+                        async cleanup =>
+                        {
+                            var deleted = await _service!.DeleteAsync(cleanup);
+                            MarkPrevious();
+                            return deleted;
+                        },
                         OpenFavorites));
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();

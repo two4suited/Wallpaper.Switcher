@@ -217,6 +217,8 @@ public sealed partial class App
         {
             item.IsEnabled = !installing;
         }
+
+        MarkPrevious();
     }
 
     private void MarkUpdate() =>

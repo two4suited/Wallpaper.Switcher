@@ -55,6 +55,12 @@ public sealed partial class WallpaperService
         // Old pictures go even on a day when the wallpaper stays.
         Prune();
 
+        // A picture the user went back to stays for the day, unless they have since changed the sources.
+        if (state.ChangedOn == Today && state.RestoredUnder is { } chosenUnder && chosenUnder == settings.Source)
+        {
+            return;
+        }
+
         // Several sources take turns, one a day.
         if (selected.Count > 1)
         {
@@ -132,6 +138,86 @@ public sealed partial class WallpaperService
             (State with { NewestSeenId = state.SourceId == source.Id ? state.NewestSeenId : State.PhotoId }).Save(_statePath);
         }
     }, cancellationToken);
+
+    /// <summary>Whether <see cref="PreviousAsync"/> has a picture to show.</summary>
+    public bool CanGoBack
+    {
+        get
+        {
+            var state = State;
+            return state.Earlier.Any(p => CanShow(p, state));
+        }
+    }
+
+    /// <summary>Shows the picture that was on screen before this one, if its file is still there.</summary>
+    public Task PreviousAsync(CancellationToken cancellationToken = default) => Locked(async () =>
+    {
+        var state = State;
+        var earlier = state.Earlier.ToList();
+        var index = earlier.FindLastIndex(p => CanShow(p, state));
+        if (index < 0)
+        {
+            return;
+        }
+
+        var previous = earlier[index];
+        var settings = Settings.Load(SettingsPath);
+        await SetFileAsync(previous.FileName, settings.FillScreen, cancellationToken);
+
+        // The outgoing picture isn't added, so going back again goes further back.
+        var key = $"{previous.SourceId}:{previous.PhotoId}";
+        var newestSeen = previous.SourceId == state.SourceId && string.CompareOrdinal(state.NewestSeenId, previous.NewestSeenId) > 0
+            ? state.NewestSeenId
+            : previous.NewestSeenId;
+        new AppState
+        {
+            SourceId = previous.SourceId,
+            PhotoId = previous.PhotoId,
+            FileName = previous.FileName,
+            Title = previous.Title,
+            Credit = previous.Credit,
+            Description = previous.Description,
+            InfoUrl = previous.InfoUrl,
+            ChangedOn = Today,
+            NewestSeenId = newestSeen,
+            History = state.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList(),
+            Earlier = earlier.Take(index).ToList(),
+            RestoredUnder = settings.Source,
+        }.Save(_statePath);
+        Prune();
+    }, cancellationToken);
+
+    private bool CanShow(ShownPhoto photo, AppState state) =>
+        photo.FileName != state.FileName && File.Exists(Path.Combine(_cacheFolder, photo.FileName));
+
+    // Puts a downloaded picture on screen.
+    private async Task SetFileAsync(string name, bool fill, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(_cacheFolder, name);
+
+        // Age counts from when a picture was last on screen, so mark the outgoing one as well as the new one.
+        if (State.FileName is { } outgoing && File.Exists(Path.Combine(_cacheFolder, outgoing)))
+        {
+            File.SetLastWriteTimeUtc(Path.Combine(_cacheFolder, outgoing), _time.GetUtcNow().UtcDateTime);
+        }
+
+        File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
+
+        await _setter.SetAsync(path, fill, cancellationToken);
+    }
+
+    // The pictures to go back to once another one replaces what is on screen.
+    private IReadOnlyList<ShownPhoto> Remember(AppState state, string replacement)
+    {
+        var earlier = state.Earlier.AsEnumerable();
+        if (state is { SourceId: { } sourceId, PhotoId: { } photoId, FileName: { } name } && name != replacement)
+        {
+            earlier = earlier.Append(new ShownPhoto(sourceId, photoId, name, state.Title, state.Credit,
+                state.Description, state.InfoUrl, state.NewestSeenId));
+        }
+
+        return earlier.Where(p => File.Exists(Path.Combine(_cacheFolder, p.FileName))).TakeLast(HistoryLength).ToList();
+    }
 
     /// <summary>Sets the current picture again, so a change to how it is shown takes effect.</summary>
     public Task ReapplyAsync(CancellationToken cancellationToken = default) => Locked(async () =>
@@ -406,17 +492,10 @@ public sealed partial class WallpaperService
         var key = Key(source, photo);
         var name = Path.GetFileName(path);
 
-        // Age counts from when a picture was last on screen, so mark the outgoing one as well as the new one.
-        if (State.FileName is { } outgoing && File.Exists(Path.Combine(_cacheFolder, outgoing)))
-        {
-            File.SetLastWriteTimeUtc(Path.Combine(_cacheFolder, outgoing), _time.GetUtcNow().UtcDateTime);
-        }
+        await SetFileAsync(name, Settings.Load(SettingsPath).FillScreen, cancellationToken);
 
-        File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
-
-        await _setter.SetAsync(path, Settings.Load(SettingsPath).FillScreen, cancellationToken);
-
-        var history = State.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
+        var state = State;
+        var history = state.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
         new AppState
         {
             SourceId = source.Id,
@@ -429,6 +508,7 @@ public sealed partial class WallpaperService
             ChangedOn = Today,
             NewestSeenId = newestSeen,
             History = history,
+            Earlier = Remember(state, name),
         }.Save(_statePath);
         Prune();
     }

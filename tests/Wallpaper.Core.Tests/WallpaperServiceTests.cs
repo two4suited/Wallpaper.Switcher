@@ -176,6 +176,145 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.Equal(_setter.Applied[0], _setter.Applied[1]);
     }
 
+    [Fact]
+    public async Task Previous_goes_back_across_sources_as_far_as_it_can()
+    {
+        var service = Create();
+        Assert.False(service.CanGoBack);
+
+        await service.RefreshAsync();
+        var first = service.State;
+        Assert.False(service.CanGoBack);
+
+        await service.UpdateSettingsAsync(s => s with { Source = "pool" });
+        await service.NextAsync();
+        var second = service.State;
+        await service.NextAsync();
+
+        await service.PreviousAsync();
+        Assert.Equal(second.PhotoId, service.State.PhotoId);
+        Assert.True(service.CanGoBack);
+
+        await service.PreviousAsync();
+        Assert.Equal("daily", service.State.SourceId);
+        Assert.Equal(first.PhotoId, service.State.PhotoId);
+        Assert.Equal(first.Title, service.State.Title);
+        Assert.Equal(first.Credit, service.State.Credit);
+        Assert.Equal(_setter.Applied[0], _setter.Applied[^1]);
+        Assert.False(service.CanGoBack);
+
+        await service.PreviousAsync();
+        Assert.Equal(5, _setter.Applied.Count);
+    }
+
+    [Fact]
+    public async Task The_way_back_survives_a_restart_and_keeps_the_description_and_link()
+    {
+        await Create().RefreshAsync();
+        var state = Create().State with { Description = "A place", InfoUrl = new Uri("https://example.com/about") };
+        state.Save(Path.Combine(_root, "state.json"));
+        await Create().NextAsync();
+
+        await Create().PreviousAsync();
+
+        Assert.Equal("A place", Create().State.Description);
+        Assert.Equal(state.InfoUrl, Create().State.InfoUrl);
+    }
+
+    [Theory]
+    [InlineData("daily")]
+    [InlineData("pool")]
+    [InlineData("daily,pool")]
+    public async Task The_picture_gone_back_to_stays_for_the_day(string sources)
+    {
+        var service = Create();
+        new Settings { Source = sources }.Save(service.SettingsPath);
+        await service.RefreshAsync();
+        var first = service.State.PhotoId;
+        await service.NextAsync();
+        await service.PreviousAsync();
+
+        await service.RefreshAsync();
+        Assert.Equal(first, service.State.PhotoId);
+
+        _daily.Photos = ["20261227", "20261226", "20261225"];
+        _clock.Now = _clock.Now.AddDays(1);
+        await service.RefreshAsync();
+        Assert.NotEqual(first, service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task Changing_the_sources_after_going_back_takes_effect()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        await service.NextAsync();
+        await service.PreviousAsync();
+
+        await service.UpdateSettingsAsync(s => s with { Source = "pool" });
+        await service.RefreshAsync();
+
+        Assert.Equal("pool", service.State.SourceId);
+    }
+
+    [Fact]
+    public async Task Going_back_to_a_daily_picture_does_not_fetch_it_as_new()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        await service.UpdateSettingsAsync(s => s with { Source = "pool" });
+        await service.NextAsync();
+
+        await service.PreviousAsync();
+
+        Assert.Equal("20261226", service.State.NewestSeenId);
+    }
+
+    [Fact]
+    public async Task Cleaning_up_leaves_nothing_to_go_back_to()
+    {
+        var service = Create();
+        await UsePool(service);
+        await service.NextAsync();
+        Assert.True(service.CanGoBack);
+
+        await service.DeleteAsync(await service.FindCleanupAsync(null));
+
+        Assert.False(service.CanGoBack);
+        await service.PreviousAsync();
+        Assert.Equal(2, _setter.Applied.Count);
+    }
+
+    [Fact]
+    public async Task A_deleted_picture_is_skipped_on_the_way_back()
+    {
+        var service = Create();
+        await UsePool(service);
+        var first = service.State.PhotoId;
+        await service.NextAsync();
+        File.Delete(_setter.Applied[^1]);
+        await service.NextAsync();
+
+        await service.PreviousAsync();
+
+        Assert.Equal(first, service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_failed_step_back_can_be_tried_again()
+    {
+        var service = Create();
+        await UsePool(service);
+        await service.NextAsync();
+        var current = service.State.PhotoId;
+        _setter.Fail = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.PreviousAsync());
+
+        Assert.Equal(current, service.State.PhotoId);
+        Assert.True(service.CanGoBack);
+    }
+
     private static async Task UsePool(WallpaperService service)
     {
         new Settings { Source = "pool" }.Save(service.SettingsPath);
