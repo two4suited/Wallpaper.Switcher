@@ -22,6 +22,7 @@ public sealed partial class App : Application
         [.. Enumerable.Range(0, 4).Select(_ => new NativeMenuItem { IsEnabled = false, IsVisible = false })];
     private readonly NativeMenuItem _credit = new() { Header = "", IsEnabled = false, IsVisible = false };
     private readonly NativeMenuItem _startAtLogin = new() { Header = StartAtLoginText };
+    private readonly NativeMenuItem _previous = new() { Header = "Previous wallpaper", IsEnabled = false };
     private readonly NativeMenuItem _keep = new() { Header = KeepPictureText };
     private readonly IStartupRegistration _startup = StartupRegistrations.ForCurrentPlatform();
     private WallpaperService? _service;
@@ -85,6 +86,14 @@ public sealed partial class App : Application
             }
         };
 
+        // Nothing is fetched, so no "Getting a new wallpaper..." meanwhile.
+        _previous.Click += async (_, _) =>
+        {
+            Trace.TraceInformation("Previous wallpaper");
+            await RunAsync(s => s.PreviousAsync());
+        };
+        MarkPrevious();
+
         _keep.Click += async (_, _) => await ToggleKeepPictureAsync();
         MarkKeepPicture();
 
@@ -107,7 +116,7 @@ public sealed partial class App : Application
         _blockedWhileInstalling.AddRange([next, _keep, settings, _startAtLogin, _autoUpdate]);
 
         var menu = new NativeMenu();
-        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, _keep, favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
+        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, _previous, _keep, favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
         {
             menu.Items.Add(item);
         }
@@ -191,6 +200,21 @@ public sealed partial class App : Application
             // The settings file may have been edited by hand.
             MarkKeepPicture();
             _changes--;
+            MarkPrevious();
+        }
+    }
+
+    // Off when there is nothing to go back to, and while an update is installed.
+    private void MarkPrevious()
+    {
+        try
+        {
+            _previous.IsEnabled = !_installing && _service!.CanGoBack;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            _previous.IsEnabled = false;
         }
     }
 
