@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Wallpaper.Core;
 using Wallpaper.Core.Startup;
 using Wallpaper.Core.Updates;
@@ -22,32 +23,40 @@ internal static class MacUninstall
         }
         """;
 
+    // Waits for the app to exit, given its process id, then runs the script on the bundle.
+    private const string AfterExit =
+        "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/osascript -l JavaScript -e \"$2\" \"$3\"";
+
     /// <summary>The app bundle that is running, or null where there is nothing to uninstall.</summary>
     public static string? Bundle =>
         OperatingSystem.IsMacOS() && Environment.ProcessPath is { } executable ? Installer.Target(executable, mac: true) : null;
 
-    /// <summary>Turns off starting at login and moves the app to the Trash. The caller must then exit.</summary>
+    /// <summary>
+    /// Turns off starting at login and leaves a helper that moves the app to the Trash. The caller must then exit:
+    /// a single-file app reads its assemblies from its own path, so it can't be moved while it runs.
+    /// </summary>
     public static void Run(IStartupRegistration startup)
     {
         var bundle = Bundle ?? throw new SourceException("This copy isn't an installed app.");
+
+        // Found out now, while there is still someone to tell: a disk image, say.
+        if (!Installer.CanReplace(bundle))
+        {
+            throw new SourceException("The app can't be removed from where it is.");
+        }
+
         var startedAtLogin = startup.IsEnabled;
         startup.Disable();
         try
         {
-            var start = new ProcessStartInfo("/usr/bin/osascript") { RedirectStandardError = true };
-            foreach (var argument in new[] { "-l", "JavaScript", "-e", TrashScript, bundle })
+            var start = new ProcessStartInfo("/bin/sh");
+            var id = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
+            foreach (var argument in new[] { "-c", AfterExit, "sh", id, TrashScript, bundle })
             {
                 start.ArgumentList.Add(argument);
             }
 
-            using var process = Process.Start(start) ?? throw new InvalidOperationException("osascript did not start.");
-            var error = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-            {
-                Trace.TraceError(error);
-                throw new SourceException("Couldn't move the app to the Trash.");
-            }
+            using var helper = Process.Start(start) ?? throw new InvalidOperationException("The helper did not start.");
         }
         catch
         {

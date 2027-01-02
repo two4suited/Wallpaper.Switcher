@@ -27,12 +27,15 @@ public sealed class Installer(string target, string payloadName, string executab
     }
 
     /// <summary>False when the app sits somewhere it can't be replaced.</summary>
-    public bool CanWrite()
+    public bool CanWrite() => CanReplace(target);
+
+    /// <summary>False when what is at this path can't be moved or replaced.</summary>
+    public static bool CanReplace(string path)
     {
         try
         {
             // A name of its own, so asking never disturbs an install in progress.
-            var probe = $"{target}.{Guid.NewGuid():N}";
+            var probe = $"{path}.{Guid.NewGuid():N}";
             Directory.CreateDirectory(probe);
             Directory.Delete(probe);
             return true;

@@ -53,6 +53,11 @@ else
   touch "$agent"
   HOME="$work/home" "$exe" --uninstall
   [[ ! -e $agent ]] || fail "Uninstalling left the start-at-login entry."
+  # The app is moved once it has exited.
+  for _ in {1..60}; do
+    [[ -e $app ]] || break
+    sleep 1
+  done
   [[ ! -e $app ]] || fail "Uninstalling left the app."
 fi
 echo "Installed and uninstalled version $version."
