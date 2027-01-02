@@ -56,6 +56,14 @@ public sealed class SettingsFormTests : IDisposable
     }
 
     [Fact]
+    public void Saving_the_window_keeps_the_choice_to_keep_the_picture()
+    {
+        var shown = new Settings();
+
+        Assert.True(SettingsForm.Merge(shown with { KeepPicture = true }, shown, shown with { FillScreen = true }).KeepPicture);
+    }
+
+    [Fact]
     public void Merging_keeps_a_source_added_meanwhile()
     {
         var shown = new Settings { Source = "bing" };

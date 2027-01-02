@@ -45,8 +45,14 @@ public sealed partial class App
                     SaveSettingsAsync(edited, startAtLogin == startedAtLogin ? null : startAtLogin),
                     new PictureActions(
                         (days, favorites) => _service!.FindCleanupAsync(days, favorites),
-                        cleanup => _service!.DeleteAsync(cleanup),
-                        OpenFavorites));
+                        async cleanup =>
+                        {
+                            var deleted = await _service!.DeleteAsync(cleanup);
+                            MarkPrevious();
+                            return deleted;
+                        },
+                        OpenFavorites,
+                        () => _service!.ClearHiddenAsync()));
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();
             }
@@ -100,7 +106,7 @@ public sealed partial class App
             }
 
             // Show the result without making the window wait for a download.
-            var newFolder = after.SourceIds is ["folder"] && before.PhotoFolder != after.PhotoFolder;
+            var newFolder = after.SourceIds is ["folder"] && before.PhotoFolder != after.PhotoFolder && !after.KeepPicture;
             var resize = before.FillScreen != after.FillScreen;
             _ = RunAsync(async s =>
             {

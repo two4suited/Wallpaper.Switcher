@@ -16,6 +16,15 @@ public sealed partial class WallpaperService
     // Downloads that failed. They are tried after everything else, not dropped: the cause may pass.
     private readonly HashSet<string> _failed = [];
 
+    // The newest picture each source listed last time, hidden or not.
+    private readonly Dictionary<string, string> _feedNewest = [];
+
+    // A keep asked for while a change holds the gate, so it isn't saved yet.
+    private volatile bool _keepRequested;
+
+    // Whether the change under way is one nobody asked for. Only touched while holding the gate.
+    private bool _automatic;
+
     private readonly HttpClient _http;
     private readonly IWallpaperSetter _setter;
     private readonly string _cacheFolder;
@@ -33,6 +42,7 @@ public sealed partial class WallpaperService
         _cacheFolder = Path.Combine(dataFolder, "images");
         _favoritesFolder = favoritesFolder;
         _statePath = Path.Combine(dataFolder, "state.json");
+        _hiddenPath = Path.Combine(dataFolder, "hidden.json");
         SettingsPath = Path.Combine(dataFolder, "settings.json");
         _time = time ?? TimeProvider.System;
     }
@@ -48,6 +58,19 @@ public sealed partial class WallpaperService
     /// <summary>Changes the wallpaper if a new one is due; otherwise leaves it alone.</summary>
     public Task RefreshAsync(CancellationToken cancellationToken = default) => Locked(async () =>
     {
+        _automatic = true;
+        try
+        {
+            await ChangeIfDueAsync(cancellationToken);
+        }
+        finally
+        {
+            _automatic = false;
+        }
+    }, cancellationToken);
+
+    private async Task ChangeIfDueAsync(CancellationToken cancellationToken)
+    {
         var settings = Settings.Load(SettingsPath);
         var selected = Selected(settings);
         var state = State;
@@ -55,18 +78,33 @@ public sealed partial class WallpaperService
         // Old pictures go even on a day when the wallpaper stays.
         Prune();
 
+        // Still up only if moving off it failed after it was hidden.
+        var hidden = IsHidden(state);
+
+        // A kept picture that has gone missing is replaced by the next change, and the replacement is then kept.
+        if (!hidden && settings.KeepPicture && HasPicture(state))
+        {
+            return;
+        }
+
         var schedule = new ChangeSchedule(settings.ChangeHours);
         var due = schedule.IsDue(state, _time.GetUtcNow(), Today);
+
+        // A picture the user went back to stays until a change is due, unless they have since changed the sources.
+        if (!hidden && !due && state.RestoredUnder is { } chosenUnder && chosenUnder == settings.Source)
+        {
+            return;
+        }
 
         // Several sources take turns, one each time a change is due.
         if (selected.Count > 1)
         {
             var dropped = selected.All(s => s.Id != state.SourceId);
-            if (due || dropped)
+            if (hidden || due || dropped)
             {
                 // More often than daily, a daily publisher gets one turn a day, so the others fill the rest.
                 var turn = InTurn(selected, state.SourceId);
-                var limit = schedule.IsShorterThanADay && !dropped;
+                var limit = schedule.IsShorterThanADay && !dropped && !hidden;
                 if (limit)
                 {
                     turn = turn.Where(s => !s.PublishesDaily || state.DailyShownOn.GetValueOrDefault(s.Id) != Today);
@@ -79,7 +117,7 @@ public sealed partial class WallpaperService
         }
 
         var source = selected[0];
-        var sameSource = state.SourceId == source.Id;
+        var sameSource = !hidden && state.SourceId == source.Id;
 
         // Only a daily publisher needs asking before a change is due, unless changes are further apart than its pictures.
         if (sameSource && !due && (!source.PublishesDaily || schedule.IsLongerThanADay))
@@ -104,10 +142,13 @@ public sealed partial class WallpaperService
         {
             await ApplyAsync(source, InOrder(source, photos, state), null, cancellationToken);
         }
-    }, cancellationToken);
+    }
 
     /// <summary>Shows a different photo from the current source now.</summary>
-    public Task NextAsync(CancellationToken cancellationToken = default) => Locked(async () =>
+    public Task NextAsync(CancellationToken cancellationToken = default) =>
+        Locked(() => ShowNextAsync(cancellationToken), cancellationToken);
+
+    private async Task ShowNextAsync(CancellationToken cancellationToken)
     {
         var settings = Settings.Load(SettingsPath);
         var selected = Selected(settings);
@@ -129,6 +170,13 @@ public sealed partial class WallpaperService
 
         // Step back through the days, wrapping to the newest.
         var index = state.SourceId == source.Id ? photos.ToList().FindIndex(p => p.Id == state.PhotoId) : -1;
+        // One no longer listed, such as a hidden one, steps back to the next older, or wraps to the newest.
+        if (index < 0 && state.SourceId == source.Id)
+        {
+            var older = photos.ToList().FindIndex(p => string.CompareOrdinal(p.Id, state.PhotoId) < 0);
+            index = older < 0 ? -1 : older - 1;
+        }
+
         var newest = photos[0].Id;
         if (state.SourceId == source.Id && string.CompareOrdinal(state.NewestSeenId, newest) > 0)
         {
@@ -143,7 +191,97 @@ public sealed partial class WallpaperService
         {
             (State with { NewestSeenId = state.SourceId == source.Id ? state.NewestSeenId : State.PhotoId }).Save(_statePath);
         }
+    }
+
+    /// <summary>Whether <see cref="PreviousAsync"/> has a picture to show.</summary>
+    public bool CanGoBack
+    {
+        get
+        {
+            var state = State;
+            var hidden = LoadHidden();
+            return state.Earlier.Any(p => CanShow(p, state, hidden));
+        }
+    }
+
+    /// <summary>Shows the picture that was on screen before this one, if its file is still there.</summary>
+    public Task PreviousAsync(CancellationToken cancellationToken = default) => Locked(async () =>
+    {
+        var state = State;
+        var earlier = state.Earlier.ToList();
+        var hidden = LoadHidden();
+        var index = earlier.FindLastIndex(p => CanShow(p, state, hidden));
+        if (index < 0)
+        {
+            return;
+        }
+
+        var previous = earlier[index];
+        var settings = Settings.Load(SettingsPath);
+        await SetFileAsync(previous.FileName, settings.FillScreen, cancellationToken);
+
+        // The outgoing picture isn't added, so going back again goes further back.
+        var key = $"{previous.SourceId}:{previous.PhotoId}";
+        var newestSeen = previous.SourceId == state.SourceId && string.CompareOrdinal(state.NewestSeenId, previous.NewestSeenId) > 0
+            ? state.NewestSeenId
+            : previous.NewestSeenId;
+        new AppState
+        {
+            SourceId = previous.SourceId,
+            PhotoId = previous.PhotoId,
+            FileName = previous.FileName,
+            HiddenKey = previous.HiddenKey,
+            Title = previous.Title,
+            Credit = previous.Credit,
+            Description = previous.Description,
+            InfoUrl = previous.InfoUrl,
+            ChangedOn = Today,
+            ChangedAt = _time.GetUtcNow(),
+            DailyShownOn = state.DailyShownOn,
+            NewestSeenId = newestSeen,
+            History = state.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList(),
+            Earlier = earlier.Take(index).ToList(),
+            RestoredUnder = settings.Source,
+        }.Save(_statePath);
+        Prune();
     }, cancellationToken);
+
+    private bool CanShow(ShownPhoto photo, AppState state, HashSet<string> hidden) =>
+        photo?.FileName != state.FileName && IsDownloaded(photo) && !hidden.Contains(HiddenKey(photo));
+
+    // The state file can be edited by hand, so only a bare name in the download folder counts.
+    private bool IsDownloaded(ShownPhoto? photo) =>
+        photo?.FileName is { Length: > 0 } name && Path.GetFileName(name) == name && File.Exists(Path.Combine(_cacheFolder, name));
+
+    // Puts a downloaded picture on screen.
+    private async Task SetFileAsync(string name, bool fill, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(_cacheFolder, name);
+
+        // Age counts from when a picture was last on screen, so mark the outgoing one as well as the new one.
+        if (State.FileName is { } outgoing && File.Exists(Path.Combine(_cacheFolder, outgoing)))
+        {
+            File.SetLastWriteTimeUtc(Path.Combine(_cacheFolder, outgoing), _time.GetUtcNow().UtcDateTime);
+        }
+
+        File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
+
+        await _setter.SetAsync(path, fill, cancellationToken);
+    }
+
+    // The pictures to go back to once another one replaces what is on screen.
+    private IReadOnlyList<ShownPhoto> Remember(AppState state, string replacement)
+    {
+        var earlier = state.Earlier.AsEnumerable();
+        if (state is { SourceId: { } sourceId, PhotoId: { } photoId, FileName: { } name } && name != replacement)
+        {
+            earlier = earlier.Append(new ShownPhoto(sourceId, photoId, name, state.Title, state.Credit,
+                state.Description, state.InfoUrl, state.NewestSeenId, state.HiddenKey));
+        }
+
+        var hidden = LoadHidden();
+        return earlier.Where(p => IsDownloaded(p) && !hidden.Contains(HiddenKey(p))).TakeLast(HistoryLength).ToList();
+    }
 
     /// <summary>Sets the current picture again, so a change to how it is shown takes effect.</summary>
     public Task ReapplyAsync(CancellationToken cancellationToken = default) => Locked(async () =>
@@ -183,6 +321,24 @@ public sealed partial class WallpaperService
         return result;
     }
 
+    /// <summary>
+    /// Keeps the picture on screen, or stops keeping it. Takes effect at once: a scheduled change already under way
+    /// leaves the picture alone, though the choice is only saved when that change is over.
+    /// </summary>
+    public async Task SetKeepPictureAsync(bool keep, CancellationToken cancellationToken = default)
+    {
+        _keepRequested = keep;
+        try
+        {
+            await UpdateSettingsAsync(s => s with { KeepPicture = keep }, cancellationToken);
+        }
+        finally
+        {
+            // From here the saved setting says it.
+            _keepRequested = false;
+        }
+    }
+
     /// <summary>Copies the current image to the favorites folder and returns the new path, or null if there is none.</summary>
     public string? SaveFavorite()
     {
@@ -197,6 +353,9 @@ public sealed partial class WallpaperService
         File.Copy(Path.Combine(_cacheFolder, name), target, overwrite: true);
         return target;
     }
+
+    private bool HasPicture(AppState state) =>
+        state.FileName is { } name && File.Exists(Path.Combine(_cacheFolder, name));
 
     // In the order the sources are listed. Names nobody knows are ignored.
     private IReadOnlyList<IPhotoSource> Selected(Settings settings)
@@ -233,8 +392,9 @@ public sealed partial class WallpaperService
                 var today = source.PublishesDaily && !history.Contains(Key(source, photos[0]));
                 if (unseenDailyOnly && source.PublishesDaily)
                 {
-                    // Only the newest: older ones count as unseen again once they drop out of the history.
-                    candidates = photos.Take(1).Where(p => !history.Contains(Key(source, p)) && !_unfit.Contains(Key(source, p))).ToList();
+                    // Only the feed's newest, not the newest that isn't hidden: older ones count as unseen again once
+                    // they drop out of the history.
+                    candidates = photos.Where(p => p.Id == _feedNewest[source.Id]).Where(p => !history.Contains(Key(source, p)) && !_unfit.Contains(Key(source, p))).ToList();
                     if (!candidates.Any())
                     {
                         // Nothing new is published yet, so this turn goes to the next source.
@@ -257,12 +417,6 @@ public sealed partial class WallpaperService
         }
 
         failure?.Throw();
-    }
-
-    private static async Task<IReadOnlyList<Photo>> FetchAsync(IPhotoSource source, Settings settings, CancellationToken cancellationToken)
-    {
-        var photos = await source.GetPhotosAsync(settings, cancellationToken);
-        return photos.Count > 0 ? photos : throw new SourceException($"{source.Name} has no usable photos.");
     }
 
     // Photos not shown recently in random order, then the ones shown longest ago.
@@ -329,7 +483,8 @@ public sealed partial class WallpaperService
 
                 // With this source's picture already up, keep it and try today's again later. Moving on to an
                 // older one would change the wallpaper on every tick for as long as today's can't be had.
-                if (newest && State.SourceId == source.Id)
+                // A hidden picture is not one to keep, so then the older ones are tried.
+                if (newest && State.SourceId == source.Id && !IsHidden(State))
                 {
                     throw;
                 }
@@ -381,7 +536,7 @@ public sealed partial class WallpaperService
         {
             // Nothing new suits the screen: keep what is there, and count today's as seen.
             // Between changes more than a day apart, the change stays due, so a newer picture isn't waited on for a week.
-            var kept = state with { NewestSeenId = newestSeen };
+            var kept = state with { NewestSeenId = newestSeen, RestoredUnder = null };
             var longWait = new ChangeSchedule(Settings.Load(SettingsPath).ChangeHours).IsLongerThanADay;
             (longWait ? kept : kept with { ChangedOn = Today, ChangedAt = _time.GetUtcNow() }).Save(_statePath);
             return;
@@ -433,20 +588,19 @@ public sealed partial class WallpaperService
         var key = Key(source, photo);
         var name = Path.GetFileName(path);
 
-        // Age counts from when a picture was last on screen, so mark the outgoing one as well as the new one.
-        if (State.FileName is { } outgoing && File.Exists(Path.Combine(_cacheFolder, outgoing)))
+        // Asked to keep the picture while this one was downloading.
+        if (_automatic && _keepRequested && HasPicture(State) && !IsHidden(State))
         {
-            File.SetLastWriteTimeUtc(Path.Combine(_cacheFolder, outgoing), _time.GetUtcNow().UtcDateTime);
+            return;
         }
 
-        File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
+        await SetFileAsync(name, Settings.Load(SettingsPath).FillScreen, cancellationToken);
 
-        await _setter.SetAsync(path, Settings.Load(SettingsPath).FillScreen, cancellationToken);
-
-        var history = State.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
-        var dailyShownOn = new Dictionary<string, DateOnly>(State.DailyShownOn);
-        // A repeat doesn't use up a daily source's turn: today's picture may not be published yet.
-        if (source.PublishesDaily && !State.History.Contains(key))
+        var state = State;
+        var history = state.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
+        var dailyShownOn = new Dictionary<string, DateOnly>(state.DailyShownOn);
+        // Only the feed's newest uses up a daily source's turn, and not as a repeat: today's may not be out yet.
+        if (source.PublishesDaily && photo.Id == _feedNewest.GetValueOrDefault(source.Id) && !state.History.Contains(key))
         {
             dailyShownOn[source.Id] = Today;
         }
@@ -456,6 +610,7 @@ public sealed partial class WallpaperService
             SourceId = source.Id,
             PhotoId = photo.Id,
             FileName = name,
+            HiddenKey = HiddenKey(source, photo),
             Title = photo.Title,
             Credit = photo.Credit,
             Description = photo.Description,
@@ -465,6 +620,7 @@ public sealed partial class WallpaperService
             DailyShownOn = dailyShownOn,
             NewestSeenId = newestSeen,
             History = history,
+            Earlier = Remember(state, name),
         }.Save(_statePath);
         Prune();
     }

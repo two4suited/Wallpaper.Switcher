@@ -25,9 +25,13 @@ Needs the .NET 11 SDK.
 dotnet run --project src/Wallpaper.App
 ```
 
-The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
+The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Previous wallpaper**, **Keep this picture**, **Don't show this again**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
 
 The wallpaper changes daily unless you choose otherwise (see [How often it changes](#how-often-it-changes)). It also sets the current picture again when a display is connected or changed, after sleep, and on macOS when you switch to another Space. This replaces a wallpaper you set by hand while the app is running.
+
+**Previous wallpaper** goes back to the picture shown before this one, from whichever source, with its title, credit, description and link. Choose it again to go further back. Going back is one way: there is no forward, and **Next wallpaper** picks a picture as usual instead of returning to the one you left. It is greyed out when no earlier picture is left, for example after the downloads have been deleted. The picture you go back to stays for the interval you chose (at every day, the rest of the day), unless you press **Next wallpaper** or change the sources.
+
+Tick **Keep this picture** to stop scheduled changes. The picture stays, also after a restart, and is never cleaned up while it is on screen. **Next wallpaper** still changes it, and the new picture is then the one kept. **Previous wallpaper** works too, and the picture you go back to is then the one kept. Changing the sources or the photo folder in Settings doesn't change a kept picture until you choose **Next wallpaper** or untick it. Untick it and changes resume on schedule; one already due happens at the next check, within 30 minutes. If the kept download is deleted by hand, the next check replaces it once, and the replacement is then kept.
 
 ### How often it changes
 
@@ -36,7 +40,7 @@ The wallpaper changes daily unless you choose otherwise (see [How often it chang
 Sources that publish a picture of the day (Bing, Wikimedia picture of the day and NASA) have nothing new to offer more often than that:
 
 - With one of them chosen alone, hourly and every 3 hours behave like daily: the wallpaper changes when a new picture is published. Weekly changes it once a week.
-- With several sources and an interval shorter than a day, each daily source gets at most one turn a day, and only with its newest picture, if you haven't seen it. Until that is published, its turns go to the other sources. If only daily sources are chosen, the picture stays until one of them publishes a new one.
+- With several sources and an interval shorter than a day, each daily source gets at most one turn a day, and only with its newest picture, if you haven't seen or hidden it. Until that is published, its turns go to the other sources. If only daily sources are chosen, the picture stays until one of them publishes a new one.
 
 Short intervals download more: hourly with pool sources fetches about 24 pictures a day, around 168 over the 7 days they are kept by default, and never more than 200 are stored.
 
@@ -83,6 +87,8 @@ Turn it off before deleting the app.
 You can tick more than one source in Settings. They take turns, one picture each time the wallpaper changes, **Next wallpaper** moves to the next one, and one that isn't working is skipped. A daily source shows its newest picture you haven't seen when its turn comes.
 
 **Settings...** in the menu sets the sources, how often the wallpaper changes, the picture size, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
+
+**Don't show this again** in the menu hides the picture on screen and moves to another. Like **Next wallpaper**, it works while a picture is kept, and the new one is then kept. **Previous wallpaper** passes over hidden pictures. If moving on fails, it is tried again at every check, whatever the interval. A hidden picture is never chosen again, even after a restart, until you choose **Show hidden pictures again** in Settings, which clears the whole list. Nothing is deleted: a picture in your photo folder stays where it is, and is remembered by its path, so moving or renaming it brings it back. A picture that a source publishes again on a later date, or the same image from two sources, counts as new. If a source has only hidden pictures left, another chosen source takes its turn; with none, the current wallpaper stays and the menu says why. The list is kept in `hidden.json`, beside the settings file.
 
 If something doesn't work, `log.txt` records what happened. It is in `~/Library/Application Support/Wallpaper.Switcher` on macOS and `%LOCALAPPDATA%\Wallpaper.Switcher` on Windows.
 
