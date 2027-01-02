@@ -88,7 +88,7 @@ public sealed partial class App : Application
             }
         };
 
-        // Nothing is fetched, so no "Getting a new wallpaper..." meanwhile.
+        // At most a display or two needs fetching for, so no "Getting a new wallpaper..." meanwhile.
         _previous.Click += async (_, _) =>
         {
             Trace.TraceInformation("Previous wallpaper");

@@ -289,6 +289,132 @@ public sealed class PerDisplayTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_display_is_set_by_the_next_refresh_if_setting_it_failed()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        _setter.Displays = 3;
+        _setter.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReapplyAsync());
+
+        _setter.Fail = false;
+        await service.RefreshAsync();
+
+        Assert.Equal(3, _setter.Screens.Distinct().Count());
+        Assert.Equal(Files(service), _setter.Screens);
+    }
+
+    [Fact]
+    public async Task Turning_the_option_off_is_retried_if_setting_the_screen_failed()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        await service.UpdateSettingsAsync(s => s with { PicturePerDisplay = false });
+        _setter.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReapplyAsync());
+
+        _setter.Fail = false;
+        await service.RefreshAsync();
+
+        Assert.Single(_setter.Screens.Distinct());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Next_after_hiding_a_daily_picture_changes_every_display(int hidden)
+    {
+        _daily.Photos = ["20261226", "20261225", "20261224", "20261223", "20261222", "20261221"];
+        var service = Create("daily");
+        await service.RefreshAsync();
+        await service.HideAsync(service.OnScreen[hidden]);
+        var before = Ids(service);
+
+        await service.NextAsync();
+
+        Assert.Empty(Ids(service).Intersect(before));
+    }
+
+    [Fact]
+    public async Task Going_back_to_fewer_pictures_than_displays_fills_the_rest_at_once()
+    {
+        _setter.Displays = 1;
+        var service = Create();
+        await service.RefreshAsync();
+        var first = service.State.PhotoId;
+        await service.NextAsync();
+        _setter.Displays = 2;
+
+        await service.PreviousAsync();
+
+        Assert.Equal(first, Ids(service)[0]);
+        Assert.Equal(2, _setter.Screens.Distinct().Count());
+        var shown = Ids(service);
+        await service.RefreshAsync();
+        Assert.Equal(shown, Ids(service));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Hiding_leaves_the_pictures_held_for_disconnected_displays(int connected)
+    {
+        _setter.Displays = 3;
+        var service = Create();
+        await service.RefreshAsync();
+        var all = Ids(service);
+        _setter.Displays = connected;
+        await service.ReapplyAsync();
+
+        await service.HideAsync();
+        _setter.Displays = 3;
+        await service.ReapplyAsync();
+
+        Assert.Equal(all.Skip(1), Ids(service).Skip(1));
+        Assert.NotEqual(all[0], Ids(service)[0]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task A_kept_picture_whose_file_is_gone_is_the_only_one_replaced(int gone)
+    {
+        var service = Create(hours: 1);
+        await service.RefreshAsync();
+        await service.SetKeepPictureAsync(true);
+        var before = Ids(service);
+        File.Delete(Files(service)[gone]);
+        _clock.Now = _clock.Now.AddDays(1);
+
+        await service.RefreshAsync();
+
+        Assert.NotEqual(before[gone], Ids(service)[gone]);
+        Assert.Equal(before[1 - gone], Ids(service)[1 - gone]);
+        Assert.Equal(Files(service), _setter.Screens);
+    }
+
+    [Fact]
+    public async Task Displays_that_cannot_be_counted_count_as_one_and_the_saved_pictures_stay()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        var both = Ids(service);
+        _setter.FailCount = true;
+
+        await service.ReapplyAsync();
+        await service.RefreshAsync();
+
+        Assert.Equal(both.Take(1), Ids(service));
+        Assert.Single(_setter.Screens.Distinct());
+        Assert.Equal(2, service.State.Shown.Count);
+
+        _setter.FailCount = false;
+        await service.RefreshAsync();
+        Assert.Equal(both, Ids(service));
+        Assert.Equal(Files(service), _setter.Screens);
+    }
+
+    [Fact]
     public async Task A_state_saved_before_this_option_still_loads()
     {
         var service = Create();

@@ -10,6 +10,9 @@ public sealed partial class WallpaperService
     // Set while the screen may not show what was saved, so that the next refresh sets it.
     private bool _unset;
 
+    // Set when the displays couldn't be counted the last time.
+    private bool _uncounted;
+
     // What could not be filled, so that setting the screen again doesn't ask the sources every time.
     private string? _unfilled;
 
@@ -19,10 +22,27 @@ public sealed partial class WallpaperService
     /// <summary>The pictures on screen.</summary>
     public IReadOnlyList<ShownPhoto> OnScreen => [.. State.Shown.Take(_displays)];
 
-    private async Task<int> DisplaysAsync(Settings settings, CancellationToken cancellationToken) =>
-        _displays = settings.PicturePerDisplay
-            ? Math.Clamp(await _setter.CountDisplaysAsync(cancellationToken), 1, MaxDisplays)
-            : 1;
+    // Null when they can't be counted. There is then taken to be one, until they can.
+    private async Task<int?> DisplaysAsync(Settings settings, CancellationToken cancellationToken)
+    {
+        _uncounted = false;
+        if (!settings.PicturePerDisplay)
+        {
+            return _displays = 1;
+        }
+
+        try
+        {
+            return _displays = Math.Clamp(await _setter.CountDisplaysAsync(cancellationToken), 1, MaxDisplays);
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            System.Diagnostics.Trace.TraceError($"The displays can't be counted: {e.Message}");
+            _uncounted = true;
+            _displays = 1;
+            return null;
+        }
+    }
 
     // Includes those kept for a display that has gone, so cleaning up leaves them too.
     private static HashSet<string> OnScreenFiles(AppState state) =>
@@ -32,7 +52,7 @@ public sealed partial class WallpaperService
     // anything, so the screen needs setting.
     private async Task<bool> FitAsync(Settings settings, bool retry, CancellationToken cancellationToken)
     {
-        var displays = await DisplaysAsync(settings, cancellationToken);
+        var counted = await DisplaysAsync(settings, cancellationToken);
         var state = State;
         var shown = state.Shown;
         if (!settings.PicturePerDisplay)
@@ -42,32 +62,67 @@ public sealed partial class WallpaperService
                 return false;
             }
 
+            _unset = true;
             (state with { More = [] }).Save(_statePath);
             return true;
         }
 
-        var hidden = LoadHidden();
-        var pictures = shown.Where(p => IsDownloaded(p) && !hidden.Contains(HiddenKey(p))).ToList();
-        // With none left, the next change replaces them.
-        if (pictures.Count == 0)
+        // Not knowing the displays is no reason to change what is saved.
+        if (counted is not { } displays)
         {
             return false;
         }
 
-        var attempt = $"{pictures[0].FileName}:{pictures.Count}:{displays}";
-        if (pictures.Count < displays && (retry || attempt != _unfilled))
+        var hidden = LoadHidden();
+        bool Stays(ShownPhoto p) => IsDownloaded(p) && !hidden.Contains(HiddenKey(p));
+        var left = shown.Where(Stays).ToList();
+        // With none left, the next change replaces them.
+        if (left.Count == 0)
         {
-            await FillAsync(pictures, displays, FillOrder(settings, pictures[0].SourceId), settings, false, cancellationToken);
-            _unfilled = pictures.Count < displays ? $"{pictures[0].FileName}:{pictures.Count}:{displays}" : null;
+            return false;
         }
 
+        var turn = retry || Attempt(left, displays) != _unfilled ? FillOrder(settings, left[0].SourceId) : [];
+        var pictures = await RefillAsync(shown, Stays, displays, turn, settings, cancellationToken);
+        _unfilled = pictures.Count < displays ? Attempt(pictures, displays) : null;
         if (pictures.SequenceEqual(shown))
         {
             return false;
         }
 
+        _unset = true;
         SaveAdjusted(pictures);
         return true;
+    }
+
+    private static string Attempt(IReadOnlyList<ShownPhoto> pictures, int displays) =>
+        $"{string.Join(',', pictures.Select(p => p.FileName))}:{displays}";
+
+    // Takes out the pictures that can't stay, putting new ones where they were, and fills any display without one.
+    // Those held for displays that are gone stay held, and move up only when nothing new can be had.
+    private async Task<List<ShownPhoto>> RefillAsync(IReadOnlyList<ShownPhoto> shown, Func<ShownPhoto, bool> stays,
+        int displays, IEnumerable<IPhotoSource> turn, Settings settings, CancellationToken cancellationToken)
+    {
+        var held = shown.Skip(displays).Where(stays).ToList();
+        List<ShownPhoto> all = [.. shown.Where(stays)];
+        var before = all.Count;
+        await FillAsync(all, displays + held.Count, turn, settings, false, cancellationToken);
+        var added = new Queue<ShownPhoto>(all.Skip(before));
+
+        var pictures = new List<ShownPhoto>();
+        for (var i = 0; i < displays; i++)
+        {
+            if (i < shown.Count && stays(shown[i]))
+            {
+                pictures.Add(shown[i]);
+            }
+            else if (added.TryDequeue(out var replacement))
+            {
+                pictures.Add(replacement);
+            }
+        }
+
+        return [.. pictures, .. held];
     }
 
     // Saves other pictures for the same change.

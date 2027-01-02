@@ -67,7 +67,11 @@ public sealed partial class WallpaperService
             var settings = Settings.Load(SettingsPath);
             if (await FitAsync(settings, retry: true, cancellationToken) || _unset)
             {
-                await SetScreenAsync(State.Shown, settings, cancellationToken);
+                var pictures = State.Shown.Where(IsDownloaded).ToList();
+                if (pictures.Count > 0)
+                {
+                    await SetScreenAsync(pictures, settings, cancellationToken);
+                }
             }
         }
         finally
@@ -89,7 +93,7 @@ public sealed partial class WallpaperService
         var hidden = IsHidden(state);
 
         // A kept picture that has gone missing is replaced by the next change, and the replacement is then kept.
-        if (!hidden && settings.KeepPicture && HasPicture(state))
+        if (!hidden && settings.KeepPicture && CanKeep(state, settings))
         {
             return;
         }
@@ -175,8 +179,10 @@ public sealed partial class WallpaperService
             return;
         }
 
-        // Step back through the days, wrapping to the newest. With several up, from the last of them.
-        var from = state.Shown.LastOrDefault(p => p.SourceId == source.Id)?.PhotoId;
+        // Step back through the days, wrapping to the newest. With several up, from the oldest of them.
+        var displays = await DisplaysAsync(settings, cancellationToken) ?? 1;
+        var up = state.Shown.Take(displays).Where(p => p.SourceId == source.Id).Select(p => p.PhotoId).ToHashSet();
+        var from = up.Min(StringComparer.Ordinal);
         var index = state.SourceId == source.Id ? photos.ToList().FindIndex(p => p.Id == from) : -1;
         // One no longer listed, such as a hidden one, steps back to the next older, or wraps to the newest.
         if (index < 0 && state.SourceId == source.Id)
@@ -191,7 +197,9 @@ public sealed partial class WallpaperService
             newest = state.NewestSeenId!;
         }
 
-        var rotated = Enumerable.Range(1, photos.Count).Select(step => photos[(index + step) % photos.Count]);
+        // Those on screen go last, so every display changes while there are others.
+        var rotated = Enumerable.Range(1, photos.Count).Select(step => photos[(index + step) % photos.Count])
+            .OrderBy(p => up.Contains(p.Id));
         await ApplyAsync(source, rotated, newest, cancellationToken, spare: photos);
 
         // Looking back past a picture that wouldn't download doesn't count it as seen.
@@ -237,6 +245,12 @@ public sealed partial class WallpaperService
 
         var pictures = Usable(earlier[index], hidden, settings.PicturePerDisplay);
         var previous = pictures[0];
+
+        // One from a time with fewer displays is filled now, not at some later check.
+        var restored = pictures.Count;
+        var displays = await DisplaysAsync(settings, cancellationToken) ?? 1;
+        await FillAsync(pictures, displays, FillOrder(settings, previous.SourceId), settings, false, cancellationToken);
+        _unfilled = pictures.Count < displays ? Attempt(pictures, displays) : null;
         await SetScreenAsync(pictures, settings, cancellationToken);
 
         // The outgoing picture isn't added, so going back again goes further back.
@@ -254,7 +268,7 @@ public sealed partial class WallpaperService
         {
             ChangedOn = Today,
             ChangedAt = _time.GetUtcNow(),
-            DailyShownOn = state.DailyShownOn,
+            DailyShownOn = Seen(state, [.. pictures.Skip(restored)]).DailyShownOn,
             History = history.TakeLast(HistoryLength).ToList(),
             Earlier = earlier.Take(index).ToList(),
             RestoredUnder = settings.Source,
@@ -284,7 +298,7 @@ public sealed partial class WallpaperService
     private async Task SetScreenAsync(IReadOnlyList<ShownPhoto> pictures, Settings settings, CancellationToken cancellationToken)
     {
         var paths = pictures.Select(p => Path.Combine(_cacheFolder, p.FileName))
-            .Take(settings.PicturePerDisplay ? MaxDisplays : 1).ToList();
+            .Take(settings.PicturePerDisplay ? _displays : 1).ToList();
 
         // Age counts from when a picture was last on screen, so mark the outgoing ones as well as the new ones.
         foreach (var path in State.Shown.Select(p => Path.Combine(_cacheFolder, p.FileName)).Where(File.Exists).Concat(paths))
@@ -295,7 +309,8 @@ public sealed partial class WallpaperService
         await (paths.Count == 1
             ? _setter.SetAsync(paths[0], settings.FillScreen, cancellationToken)
             : _setter.SetEachAsync(paths, settings.FillScreen, cancellationToken));
-        _unset = false;
+        // With the displays unknown, only one picture was set, so set them again later.
+        _unset = _uncounted;
     }
 
     // What to go back to once other pictures replace what is on screen.
@@ -394,8 +409,10 @@ public sealed partial class WallpaperService
         return target;
     }
 
-    private bool HasPicture(AppState state) =>
-        state.FileName is { } name && File.Exists(Path.Combine(_cacheFolder, name));
+    // With a picture per display, one that has gone missing is replaced by itself, so any left is enough.
+    private bool CanKeep(AppState state, Settings settings) => settings.PicturePerDisplay
+        ? state.Shown.Any(IsDownloaded)
+        : state.FileName is { } name && File.Exists(Path.Combine(_cacheFolder, name));
 
     // In the order the sources are listed. Names nobody knows are ignored.
     private IReadOnlyList<IPhotoSource> Selected(Settings settings)
@@ -503,7 +520,7 @@ public sealed partial class WallpaperService
             var seen = pick.MissedNewest ? pick.Photo.Id : newestSeen;
             var settings = Settings.Load(SettingsPath);
             var pictures = new List<ShownPhoto> { Describe(source, pick.Photo, pick.Path) with { NewestSeenId = seen } };
-            var displays = await DisplaysAsync(settings, cancellationToken);
+            var displays = await DisplaysAsync(settings, cancellationToken) ?? 1;
             if (displays > 1)
             {
                 // First what this source offers, then other sources in turn, and only then the rest of its list,
@@ -653,7 +670,7 @@ public sealed partial class WallpaperService
     private async Task ShowAsync(IReadOnlyList<ShownPhoto> pictures, Settings settings, CancellationToken cancellationToken)
     {
         // Asked to keep the picture while this one was downloading.
-        if (_automatic && _keepRequested && HasPicture(State) && !IsHidden(State))
+        if (_automatic && _keepRequested && CanKeep(State, settings) && !IsHidden(State))
         {
             return;
         }

@@ -42,39 +42,30 @@ public sealed partial class WallpaperService
             };
 
             var settings = Settings.Load(SettingsPath);
-            var displays = await DisplaysAsync(settings, cancellationToken);
-            var shown = state.Shown.Take(displays).ToList();
-            var index = shown.FindIndex(IsIt);
-            if (index < 0)
+            var displays = await DisplaysAsync(settings, cancellationToken) ?? 1;
+            List<ShownPhoto> shown = [.. state.Shown.Take(settings.PicturePerDisplay ? MaxDisplays : 1)];
+            if (!shown.Any(IsIt))
             {
                 state.Save(_statePath);
                 return;
             }
 
-            var left = shown.Where(p => !IsIt(p) && IsDownloaded(p) && !hidden.Contains(HiddenKey(p))).ToList();
-            if (left.Count == 0)
+            bool Stays(ShownPhoto p) => !IsIt(p) && IsDownloaded(p) && !hidden.Contains(HiddenKey(p));
+            if (!shown.Any(Stays))
             {
                 // Kept with the state, so a failure to move on is retried by the next refresh.
-                (index == 0 ? state with { HiddenKey = key, More = [] } : state).Save(_statePath);
+                (IsIt(shown[0]) ? state with { HiddenKey = key, More = [] } : state).Save(_statePath);
                 await ShowNextAsync(cancellationToken);
                 return;
             }
 
-            await FillAsync(left, displays, FillOrder(settings, chosen.SourceId), settings, false, cancellationToken);
-
-            // The replacement goes where the hidden one was, so the other displays don't change.
-            if (left.Count == displays)
-            {
-                var replacement = left[displays - 1];
-                left.RemoveAt(displays - 1);
-                left.Insert(index, replacement);
-            }
-
-            // Off the screen even when nothing could be fetched: the others repeat until something can.
+            // The replacement goes where the hidden one was, so the other displays don't change. Off the screen even
+            // when nothing can be fetched: the others repeat until something can.
+            var pictures = await RefillAsync(shown, Stays, displays, FillOrder(settings, chosen.SourceId), settings, cancellationToken);
             state.Save(_statePath);
-            SaveAdjusted(left);
             _unset = true;
-            await SetScreenAsync(left, settings, cancellationToken);
+            SaveAdjusted(pictures);
+            await SetScreenAsync(pictures, settings, cancellationToken);
             Prune();
         }, cancellationToken);
     }

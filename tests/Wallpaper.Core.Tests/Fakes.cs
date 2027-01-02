@@ -19,8 +19,15 @@ internal sealed class FakeSetter : IWallpaperSetter
 
     public int Counts { get; private set; }
 
+    public bool FailCount { get; set; }
+
     public Task<int> CountDisplaysAsync(CancellationToken cancellationToken = default)
     {
+        if (FailCount)
+        {
+            throw new InvalidOperationException("No count.");
+        }
+
         Counts++;
         return Task.FromResult(Displays);
     }
