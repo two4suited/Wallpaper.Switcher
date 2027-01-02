@@ -193,6 +193,50 @@ public sealed class ScheduleInteractionTests : IDisposable
         Assert.Equal(shownOn, service.State.DailyShownOn["daily"]);
     }
 
+    [Fact]
+    public async Task A_second_keep_click_during_a_change_undoes_the_first()
+    {
+        var service = Create("pool", 1);
+        await service.RefreshAsync();
+
+        var held = new TaskCompletionSource();
+        _pool.Hold = held.Task;
+        var changing = ChangesAfter(service, TimeSpan.FromHours(1));
+
+        var first = service.SetKeepPictureAsync(!service.KeepPicture);
+        Assert.True(service.KeepPicture);
+        var second = service.SetKeepPictureAsync(!service.KeepPicture);
+        Assert.False(service.KeepPicture);
+        held.SetResult();
+
+        Assert.True(await changing);
+        await Task.WhenAll(first, second);
+        Assert.False(service.KeepPicture);
+        Assert.False(Settings.Load(service.SettingsPath).KeepPicture);
+    }
+
+    [Fact]
+    public async Task Once_saved_the_keep_choice_follows_the_settings()
+    {
+        var service = Create("pool", 1);
+        await service.SetKeepPictureAsync(true);
+
+        await service.UpdateSettingsAsync(s => s with { KeepPicture = false });
+
+        Assert.False(service.KeepPicture);
+    }
+
+    [Fact]
+    public async Task A_keep_that_cannot_be_saved_is_forgotten()
+    {
+        var service = Create("pool", 1);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.SetKeepPictureAsync(true, new CancellationToken(canceled: true)));
+
+        Assert.False(service.KeepPicture);
+    }
+
     // Each daily source named has had its turn today, and the picture on screen is from a source not ticked.
     private async Task<WallpaperService> WithDroppedPictureUp(string selected)
     {
