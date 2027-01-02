@@ -159,8 +159,6 @@ public sealed partial class App : Application
         try
         {
             await action(_service!);
-            // The settings file may have been edited by hand.
-            MarkKeepPicture();
             var state = _service!.State;
             if (state.PhotoId is not null)
             {
@@ -190,6 +188,8 @@ public sealed partial class App : Application
         }
         finally
         {
+            // The settings file may have been edited by hand.
+            MarkKeepPicture();
             _changes--;
         }
     }
@@ -209,14 +209,14 @@ public sealed partial class App : Application
         }
     }
 
-    // Waits for a change under way, so the tick never shows on a picture that is about to be replaced.
+    // The tick appears once the choice is saved, after any change under way.
     private async Task ToggleKeepPictureAsync()
     {
         try
         {
             // Throws on a file that can't be read, which a menu click shouldn't replace.
             var keep = !Settings.Load(_service!.SettingsPath).KeepPicture;
-            await _service.UpdateSettingsAsync(s => s with { KeepPicture = keep });
+            await _service.SetKeepPictureAsync(keep);
         }
         catch (Exception e)
         {

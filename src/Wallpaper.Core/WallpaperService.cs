@@ -16,6 +16,12 @@ public sealed partial class WallpaperService
     // Downloads that failed. They are tried after everything else, not dropped: the cause may pass.
     private readonly HashSet<string> _failed = [];
 
+    // A keep asked for while a change holds the gate, so it isn't saved yet.
+    private volatile bool _keepRequested;
+
+    // Whether the change under way is one nobody asked for. Only touched while holding the gate.
+    private bool _automatic;
+
     private readonly HttpClient _http;
     private readonly IWallpaperSetter _setter;
     private readonly string _cacheFolder;
@@ -48,6 +54,19 @@ public sealed partial class WallpaperService
     /// <summary>Changes the wallpaper if a new one is due; otherwise leaves it alone.</summary>
     public Task RefreshAsync(CancellationToken cancellationToken = default) => Locked(async () =>
     {
+        _automatic = true;
+        try
+        {
+            await ChangeIfDueAsync(cancellationToken);
+        }
+        finally
+        {
+            _automatic = false;
+        }
+    }, cancellationToken);
+
+    private async Task ChangeIfDueAsync(CancellationToken cancellationToken)
+    {
         var settings = Settings.Load(SettingsPath);
         var selected = Selected(settings);
         var state = State;
@@ -55,8 +74,8 @@ public sealed partial class WallpaperService
         // Old pictures go even on a day when the wallpaper stays.
         Prune();
 
-        // A kept picture that has gone missing can't be kept, so changes go on as usual.
-        if (settings.KeepPicture && state.FileName is { } kept && File.Exists(Path.Combine(_cacheFolder, kept)))
+        // A kept picture that has gone missing is replaced by the next change, and the replacement is then kept.
+        if (settings.KeepPicture && HasPicture(state))
         {
             return;
         }
@@ -98,7 +117,7 @@ public sealed partial class WallpaperService
         {
             await ApplyAsync(source, InOrder(source, photos, state), null, cancellationToken);
         }
-    }, cancellationToken);
+    }
 
     /// <summary>Shows a different photo from the current source now.</summary>
     public Task NextAsync(CancellationToken cancellationToken = default) => Locked(async () =>
@@ -177,6 +196,24 @@ public sealed partial class WallpaperService
         return result;
     }
 
+    /// <summary>
+    /// Keeps the picture on screen, or stops keeping it. Takes effect at once: a scheduled change already under way
+    /// leaves the picture alone, though the choice is only saved when that change is over.
+    /// </summary>
+    public async Task SetKeepPictureAsync(bool keep, CancellationToken cancellationToken = default)
+    {
+        _keepRequested = keep;
+        try
+        {
+            await UpdateSettingsAsync(s => s with { KeepPicture = keep }, cancellationToken);
+        }
+        finally
+        {
+            // From here the saved setting says it.
+            _keepRequested = false;
+        }
+    }
+
     /// <summary>Copies the current image to the favorites folder and returns the new path, or null if there is none.</summary>
     public string? SaveFavorite()
     {
@@ -191,6 +228,9 @@ public sealed partial class WallpaperService
         File.Copy(Path.Combine(_cacheFolder, name), target, overwrite: true);
         return target;
     }
+
+    private bool HasPicture(AppState state) =>
+        state.FileName is { } name && File.Exists(Path.Combine(_cacheFolder, name));
 
     // In the order the sources are listed. Names nobody knows are ignored.
     private IReadOnlyList<IPhotoSource> Selected(Settings settings)
@@ -411,6 +451,12 @@ public sealed partial class WallpaperService
     {
         var key = Key(source, photo);
         var name = Path.GetFileName(path);
+
+        // Asked to keep the picture while this one was downloading.
+        if (_automatic && _keepRequested && HasPicture(State))
+        {
+            return;
+        }
 
         // Age counts from when a picture was last on screen, so mark the outgoing one as well as the new one.
         if (State.FileName is { } outgoing && File.Exists(Path.Combine(_cacheFolder, outgoing)))
