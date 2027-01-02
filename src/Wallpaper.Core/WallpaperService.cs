@@ -137,23 +137,7 @@ public sealed partial class WallpaperService
             var dropped = selected.All(s => s.Id != state.SourceId);
             if (hidden || due || dropped)
             {
-                // More often than daily, a daily publisher gets one turn a day, so the others fill the rest.
-                var turn = InTurn(selected, state.SourceId);
-                // With nothing shown yet there is no turn to have had.
-                var limit = schedule.IsShorterThanADay && state.SourceId is not null;
-                IEnumerable<IPhotoSource> lastResort = [];
-                if (limit)
-                {
-                    // A picture that has to go is replaced even if only a daily source's second turn can do it.
-                    if (hidden || dropped)
-                    {
-                        lastResort = turn.Where(s => s.PublishesDaily);
-                    }
-
-                    turn = turn.Where(s => !s.PublishesDaily || state.DailyShownOn.GetValueOrDefault(s.Id) != Today);
-                }
-
-                await TakeTurnAsync(turn, settings, cancellationToken, unseenDailyOnly: limit, lastResort);
+                await TakeLimitedTurnAsync(selected, state, hidden || dropped, settings, cancellationToken);
             }
 
             return;
@@ -187,18 +171,44 @@ public sealed partial class WallpaperService
         }
     }
 
+    // A change the user didn't pick a picture for. More often than daily, a daily publisher gets one turn a day, so
+    // the others fill the rest.
+    private Task TakeLimitedTurnAsync(IReadOnlyList<IPhotoSource> selected, AppState state, bool mustReplace,
+        Settings settings, CancellationToken cancellationToken)
+    {
+        var turn = InTurn(selected, state.SourceId);
+        // With nothing shown yet there is no turn to have had.
+        var limit = new ChangeSchedule(settings.ChangeHours).IsShorterThanADay && state.SourceId is not null;
+        IEnumerable<IPhotoSource> lastResort = [];
+        if (limit)
+        {
+            // A picture that has to go is replaced even if only a daily source's second turn can do it.
+            if (mustReplace)
+            {
+                lastResort = turn.Where(s => s.PublishesDaily);
+            }
+
+            turn = turn.Where(s => !s.PublishesDaily || state.DailyShownOn.GetValueOrDefault(s.Id) != Today);
+        }
+
+        return TakeTurnAsync(turn, settings, cancellationToken, unseenDailyOnly: limit, lastResort);
+    }
+
     /// <summary>Shows a different photo from the current source now.</summary>
     public Task NextAsync(CancellationToken cancellationToken = default) =>
         Locked(() => ShowNextAsync(cancellationToken), cancellationToken);
 
-    private async Task ShowNextAsync(CancellationToken cancellationToken)
+    private async Task ShowNextAsync(CancellationToken cancellationToken, bool hiding = false)
     {
         var settings = Settings.Load(SettingsPath);
         var selected = Selected(settings);
         var state = State;
         if (selected.Count > 1)
         {
-            await TakeTurnAsync(InTurn(selected, state.SourceId), settings, cancellationToken);
+            // Hiding only asks for the picture to go, so the daily limit still counts.
+            await (hiding
+                ? TakeLimitedTurnAsync(selected, state, true, settings, cancellationToken)
+                : TakeTurnAsync(InTurn(selected, state.SourceId), settings, cancellationToken));
             return;
         }
 
@@ -507,7 +517,8 @@ public sealed partial class WallpaperService
                 var newest = source.PublishesDaily ? photos[0].Id : null;
                 // The others fill any displays this one can't, in the same order.
                 await ApplyAsync(source, candidates, newest, cancellationToken, today,
-                    others: (limited == unseenDailyOnly ? turn : lastResort ?? []).SkipWhile(s => s != source).Skip(1),
+                    others: (limited == unseenDailyOnly ? turn : lastResort ?? []).SkipWhile(s => s != source).Skip(1)
+                        .Where(s => !unlisted.Contains(s)),
                     spare: photos, unseenDailyOnly: limited);
                 return;
             }

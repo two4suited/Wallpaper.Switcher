@@ -55,7 +55,7 @@ public sealed partial class WallpaperService
             {
                 // Kept with the state, so a failure to move on is retried by the next refresh.
                 (IsIt(shown[0]) ? state with { HiddenKey = key, More = [] } : state).Save(_statePath);
-                await ShowNextAsync(cancellationToken);
+                await ShowNextAsync(cancellationToken, hiding: true);
                 return;
             }
 

@@ -294,4 +294,18 @@ public sealed class ScheduleInteractionTests : IDisposable
 
         Assert.Equal(changedAt, service.State.ChangedAt);
     }
+
+    [Fact]
+    public async Task Hiding_does_not_give_a_daily_source_a_second_turn()
+    {
+        var service = Create("daily,pool", 1);
+        await service.RefreshAsync();
+        await ChangesAfter(service, TimeSpan.FromHours(1));
+        var hidden = service.State.PhotoId;
+
+        await service.HideAsync();
+
+        Assert.Equal("pool", service.State.SourceId);
+        Assert.NotEqual(hidden, service.State.PhotoId);
+    }
 }
