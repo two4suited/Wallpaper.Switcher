@@ -13,6 +13,7 @@ permissions:
 jobs:
   package:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, rid: win-x64, start: true }
@@ -37,6 +38,11 @@ jobs:
           else
             echo "VERSION=0.0.0" >> "$GITHUB_ENV"
           fi
+      - name: Install Inno Setup if the runner lacks it
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          [[ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]] || choco install innosetup -y --no-progress
       - run: ./packaging/package.sh ${{ matrix.rid }} "$VERSION" artifacts
         shell: bash
       # Only where the runner can execute what it built.
@@ -54,10 +60,14 @@ jobs:
           actual=$("$app" --version | tr -d '\r')
           echo "Started version $actual"
           [[ $actual == "$VERSION" ]]
+      - name: Install and uninstall
+        if: matrix.start
+        shell: bash
+        run: ./packaging/test-installer.sh ${{ matrix.rid }} "$VERSION" artifacts
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.rid }}
-          path: artifacts/*.zip
+          path: artifacts/*
           if-no-files-found: error
 
   release:
@@ -83,6 +93,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          sha256sum *.zip > SHA256SUMS
+          sha256sum *.zip *.exe *.dmg > SHA256SUMS
           ../source/packaging/sign.sh SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" *.zip SHA256SUMS SHA256SUMS.sig --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" *.zip *.exe *.dmg SHA256SUMS SHA256SUMS.sig --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

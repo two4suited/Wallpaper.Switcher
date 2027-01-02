@@ -4,12 +4,30 @@ A tray app that sets a new wallpaper of an interesting place every day, or as of
 
 ## Install
 
-Download the zip for your computer from the [latest release](https://github.com/two4suited/Wallpaper.Switcher/releases/latest): `win-x64` or `win-arm64` for Windows, `osx-arm64` for Apple silicon Macs, `osx-x64` for Intel Macs (macOS 14 or later). `SHA256SUMS` lists their checksums. The downloads include .NET, and they are not signed by a registered developer, so each system warns you the first time.
+Download the installer for your computer from the [latest release](https://github.com/two4suited/Wallpaper.Switcher/releases/latest). The file names end in:
 
-- **Windows:** unzip into a folder that will stay put, such as `%LOCALAPPDATA%\Programs\Wallpaper.Switcher`, and run `WallpaperSwitcher.exe`. If SmartScreen stops it, choose **More info**, then **Run anyway**.
-- **macOS:** unzip and move **Wallpaper Switcher** to Applications. Open it once, then allow it under **System Settings > Privacy & Security** with **Open Anyway**.
+| Computer | Installer |
+| --- | --- |
+| Windows (Intel or AMD) | `win-x64-setup.exe` |
+| Windows on Arm | `win-arm64-setup.exe` |
+| Mac with Apple silicon | `osx-arm64.dmg` |
+| Mac with Intel | `osx-x64.dmg` |
+
+Macs need macOS 14 or later. The downloads include .NET, and they are not signed by a registered developer, so each system warns you the first time. `SHA256SUMS` lists their checksums.
+
+- **Windows:** run the setup program. If SmartScreen stops it, choose **More info**, then **Run anyway**. It installs for you only, needs no administrator, and adds **Wallpaper Switcher** to the Start menu. If you already run a copy you unzipped yourself, quit and delete it first, then turn **Start at login** on again.
+- **macOS:** open the disk image and drag **Wallpaper Switcher** to Applications. If your account isn't an administrator, drag it to an Applications folder in your home folder instead (create it if needed), so the app can update and uninstall itself. Open it from there, then allow it under **System Settings > Privacy & Security** with **Open Anyway**.
 
 Then choose **Start at login** from the menu if you want it. The menu also shows the version.
+
+The zips on the release are what the app updates itself from. You can also install from one by unzipping it into a folder you can write to.
+
+### Uninstall
+
+- **Windows:** uninstall **Wallpaper Switcher** under **Settings > Apps**. This also turns off starting at login. The version listed there is the one you installed, even after the app has updated itself.
+- **macOS:** choose **Uninstall...** at the bottom of the app's **Settings...**. This turns off starting at login and moves the app to the Trash. If you drag the app to the Trash yourself, turn off **Start at login** first.
+
+Your settings, downloaded pictures and favorites are kept.
 
 ### Updates
 
@@ -69,7 +87,7 @@ Then choose **Start at login** from the menu of the published copy. It is off by
 - Windows adds a `Wallpaper.Switcher` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. If you disable it in Task Manager, the menu still shows it as on; enable it there again.
 - macOS writes `~/Library/LaunchAgents/com.github.two4suited.wallpaper-switcher.plist`, which takes effect at the next login. If you switch it off in System Settings under Login Items, the menu still shows it as on; switch it back on there.
 
-Turn it off before deleting the app.
+Turn it off before deleting a published copy.
 
 ## Sources
 
@@ -109,7 +127,7 @@ git tag vYYYY.MM.DD
 git push origin vYYYY.MM.DD
 ```
 
-Add `.2`, `.3` and so on for later releases on the same day. The [release workflow](.github/workflows/release.yml) builds the downloads and publishes the GitHub Release with them attached.
+Add `.2`, `.3` and so on for later releases on the same day. The [release workflow](.github/workflows/release.yml) builds the zips and installers and publishes the GitHub Release with them attached.
 
 Releases are signed. Once, the repository owner runs this to create the key, then commits the public key it writes:
 

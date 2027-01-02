@@ -29,10 +29,27 @@ internal static class Program
         if (instance is null)
         {
             Console.Error.WriteLine("Wallpaper Switcher is already running, or its lock file can't be opened.");
+            Environment.ExitCode = args is ["--uninstall"] ? 1 : 0;
             return;
         }
 
         StartLog();
+
+        // The same as Uninstall in Settings, for a terminal and for checking a build.
+        if (args is ["--uninstall"])
+        {
+            try
+            {
+                MacUninstall.Run(StartupRegistrations.ForCurrentPlatform());
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e.Message);
+                Environment.ExitCode = 1;
+            }
+
+            return;
+        }
 
         // A downloaded update is put in place before anything else starts.
         if (UpdateAtStartup())

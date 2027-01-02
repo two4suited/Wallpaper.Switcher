@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Avalonia.Controls.ApplicationLifetimes;
 using Wallpaper.App.Platform;
 using Wallpaper.Core;
 
@@ -52,7 +53,8 @@ public sealed partial class App
                             return deleted;
                         },
                         OpenFavorites,
-                        () => _service!.ClearHiddenAsync()));
+                        () => _service!.ClearHiddenAsync()),
+                    MacUninstall.Bundle is null ? null : Uninstall);
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();
             }
@@ -65,6 +67,32 @@ public sealed partial class App
             Trace.TraceError(e.ToString());
             _status.Header = "Couldn't open the settings";
         }
+    }
+
+    // Returns what went wrong, for the window to show, or null once the app is on its way out.
+    private string? Uninstall()
+    {
+        if (_installing)
+        {
+            return "Wait for the update to finish.";
+        }
+
+        try
+        {
+            // Nothing may change the wallpaper or the app from here on.
+            _timer?.Stop();
+            _download?.Cancel();
+            MacUninstall.Run(_startup);
+        }
+        catch (Exception e)
+        {
+            _timer?.Start();
+            Trace.TraceError(e.ToString());
+            return e is SourceException ? e.Message : "Couldn't uninstall the app.";
+        }
+
+        (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        return null;
     }
 
     private void OpenFavorites()
