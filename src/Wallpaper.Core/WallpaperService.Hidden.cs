@@ -26,11 +26,20 @@ public sealed partial class WallpaperService
                 SaveHidden(hidden);
             }
 
+            // Nothing to go back to either, even if another picture has taken its place meanwhile. An entry
+            // without a key is matched by its ids, since a folder picture's key can't be worked out from them.
             var state = State;
-            if (state.SourceId == shown.SourceId && state.PhotoId == shown.PhotoId)
+            state = state with
             {
-                // Kept with the state, so a failure to move on is retried by the next refresh.
-                (state with { HiddenKey = key }).Save(_statePath);
+                Earlier = [.. state.Earlier.Where(p => !(p is not null && p.SourceId == shown.SourceId && p.PhotoId == shown.PhotoId
+                    && (p.HiddenKey is null || HiddenKeys.Instance.Equals(p.HiddenKey, key))))],
+            };
+            var stillUp = state.SourceId == shown.SourceId && state.PhotoId == shown.PhotoId;
+
+            // Kept with the state, so a failure to move on is retried by the next refresh.
+            (stillUp ? state with { HiddenKey = key } : state).Save(_statePath);
+            if (stillUp)
+            {
                 await ShowNextAsync(cancellationToken);
             }
         }, cancellationToken);
@@ -52,6 +61,8 @@ public sealed partial class WallpaperService
     // A local file goes by its path: another folder may hold a different picture of the same name.
     private static string HiddenKey(IPhotoSource source, Photo photo) =>
         photo.ImageUrl.IsFile ? $"{source.Id}:{photo.ImageUrl.LocalPath}" : Key(source, photo);
+
+    private static string HiddenKey(ShownPhoto? photo) => photo?.HiddenKey ?? $"{photo?.SourceId}:{photo?.PhotoId}";
 
     // For a picture shown by a version that didn't save its key.
     private async Task<string> FindHiddenKeyAsync(AppState shown, CancellationToken cancellationToken)

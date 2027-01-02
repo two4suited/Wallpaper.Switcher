@@ -221,6 +221,116 @@ public sealed class HiddenPictureTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Hiding_a_kept_picture_keeps_the_one_that_replaces_it()
+    {
+        var service = Create();
+        await Use(service, "pool");
+        await service.SetKeepPictureAsync(true);
+        var hidden = service.State.PhotoId;
+
+        await service.HideAsync();
+        var replacement = service.State.PhotoId;
+        _clock.Now = _clock.Now.AddDays(1);
+        await service.RefreshAsync();
+
+        Assert.NotEqual(hidden, replacement);
+        Assert.Equal(replacement, service.State.PhotoId);
+        Assert.True(Settings.Load(service.SettingsPath).KeepPicture);
+    }
+
+    [Fact]
+    public async Task A_keep_does_not_leave_a_hidden_picture_on_screen()
+    {
+        _pool.Photos = ["a"];
+        var service = Create();
+        await Use(service, "pool");
+        await service.SetKeepPictureAsync(true);
+        await Assert.ThrowsAsync<SourceException>(() => service.HideAsync());
+
+        _pool.Photos = ["a", "b"];
+        await service.RefreshAsync();
+
+        Assert.Equal("b", service.State.PhotoId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_keep_ticked_during_an_automatic_change_holds_unless_the_picture_is_hidden(bool hiddenOnScreen)
+    {
+        _pool.Photos = ["a"];
+        var service = Create();
+        await Use(service, "pool");
+        if (hiddenOnScreen)
+        {
+            await Assert.ThrowsAsync<SourceException>(() => service.HideAsync());
+        }
+
+        _pool.Photos = ["a", "b"];
+        _clock.Now = _clock.Now.AddDays(1);
+        var release = new TaskCompletionSource();
+        _pool.Hold = release.Task;
+        var change = service.RefreshAsync();
+        var keep = service.SetKeepPictureAsync(true);
+        release.SetResult();
+        await Task.WhenAll(change, keep);
+
+        Assert.Equal(hiddenOnScreen ? "b" : "a", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_hidden_picture_is_not_something_to_go_back_to()
+    {
+        var service = Create();
+        await Use(service, "pool");
+        var first = service.State.PhotoId;
+        await service.NextAsync();
+        var hidden = service.State.PhotoId;
+
+        await service.HideAsync();
+
+        await service.PreviousAsync();
+        Assert.Equal(first, service.State.PhotoId);
+        Assert.NotEqual(hidden, service.State.PhotoId);
+        Assert.False(service.CanGoBack);
+    }
+
+    [Fact]
+    public async Task Previous_passes_over_hidden_pictures()
+    {
+        var service = Create();
+        await Use(service, "pool");
+        var first = service.State.PhotoId!;
+        await service.NextAsync();
+
+        // As if hidden while something else was on screen, so it is still among the earlier pictures.
+        File.WriteAllText(Path.Combine(_root, "hidden.json"), $"[\"pool:{first}\"]");
+
+        Assert.False(service.CanGoBack);
+        var shown = service.State.PhotoId;
+        await service.PreviousAsync();
+        Assert.Equal(shown, service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_picture_hidden_while_it_was_being_replaced_is_not_gone_back_to()
+    {
+        var service = Create();
+        await Use(service, "pool");
+        var hidden = service.State.PhotoId;
+        var release = new TaskCompletionSource();
+        _setter.Hold = release.Task;
+
+        var change = service.NextAsync();
+        var hide = service.HideAsync();
+        release.SetResult();
+        await Task.WhenAll(change, hide);
+
+        Assert.NotEqual(hidden, service.State.PhotoId);
+        Assert.False(service.CanGoBack);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

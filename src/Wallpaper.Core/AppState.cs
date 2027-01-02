@@ -2,6 +2,10 @@ using System.Text.Json;
 
 namespace Wallpaper.Core;
 
+/// <summary>A picture that was on screen, with what is needed to show it again.</summary>
+public sealed record ShownPhoto(string SourceId, string PhotoId, string FileName, string Title, string Credit,
+    string Description, Uri? InfoUrl, string? NewestSeenId, string? HiddenKey = null);
+
 /// <summary>What is on screen now and what has been shown before.</summary>
 public sealed record AppState
 {
@@ -28,6 +32,16 @@ public sealed record AppState
 
     /// <summary>Recently shown photos, oldest first.</summary>
     public IReadOnlyList<string> History { get; init; } = [];
+
+    /// <summary>Pictures to go back to, oldest first.</summary>
+    public IReadOnlyList<ShownPhoto> Earlier
+    {
+        get;
+        init => field = value ?? []; // the file may say null
+    } = [];
+
+    /// <summary>Set after going back: the source setting at that time. The picture then stays for the day.</summary>
+    public string? RestoredUnder { get; init; }
 
     public static AppState Load(string path)
     {

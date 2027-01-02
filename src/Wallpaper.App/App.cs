@@ -14,6 +14,7 @@ namespace Wallpaper.App;
 public sealed partial class App : Application
 {
     private const string StartAtLoginText = "Start at login";
+    private const string KeepPictureText = "Keep this picture";
 
     private readonly NativeMenuItem _status = new() { Header = "Starting...", IsEnabled = false };
     private readonly NativeMenuItem _hide = new() { Header = "Don't show this again", IsEnabled = false };
@@ -22,6 +23,8 @@ public sealed partial class App : Application
         [.. Enumerable.Range(0, 4).Select(_ => new NativeMenuItem { IsEnabled = false, IsVisible = false })];
     private readonly NativeMenuItem _credit = new() { Header = "", IsEnabled = false, IsVisible = false };
     private readonly NativeMenuItem _startAtLogin = new() { Header = StartAtLoginText };
+    private readonly NativeMenuItem _previous = new() { Header = "Previous wallpaper", IsEnabled = false };
+    private readonly NativeMenuItem _keep = new() { Header = KeepPictureText };
     private readonly IStartupRegistration _startup = StartupRegistrations.ForCurrentPlatform();
     private WallpaperService? _service;
     private DispatcherTimer? _timer;
@@ -84,6 +87,17 @@ public sealed partial class App : Application
             }
         };
 
+        // Nothing is fetched, so no "Getting a new wallpaper..." meanwhile.
+        _previous.Click += async (_, _) =>
+        {
+            Trace.TraceInformation("Previous wallpaper");
+            await RunAsync(s => s.PreviousAsync());
+        };
+        MarkPrevious();
+
+        _keep.Click += async (_, _) => await ToggleKeepPictureAsync();
+        MarkKeepPicture();
+
         var favorite = new NativeMenuItem { Header = "Save to favorites" };
         favorite.Click += (_, _) => SaveFavorite();
 
@@ -108,10 +122,10 @@ public sealed partial class App : Application
         var quit = new NativeMenuItem { Header = "Quit" };
         quit.Click += (_, _) => desktop.Shutdown();
 
-        _blockedWhileInstalling.AddRange([next, _hide, settings, _startAtLogin, _autoUpdate]);
+        _blockedWhileInstalling.AddRange([next, _keep, _hide, settings, _startAtLogin, _autoUpdate]);
 
         var menu = new NativeMenu();
-        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, _hide, favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
+        foreach (var item in (NativeMenuItemBase[])[ _status, _credit, .. _description, new NativeMenuItemSeparator(), next, _previous, _keep, _hide, favorite, _info, new NativeMenuItemSeparator(), settings, _startAtLogin, new NativeMenuItemSeparator(), version, _update, _autoUpdate, quit ])
         {
             menu.Items.Add(item);
         }
@@ -193,7 +207,24 @@ public sealed partial class App : Application
         }
         finally
         {
+            // The settings file may have been edited by hand.
+            MarkKeepPicture();
             _changes--;
+            MarkPrevious();
+        }
+    }
+
+    // Off when there is nothing to go back to, and while an update is installed.
+    private void MarkPrevious()
+    {
+        try
+        {
+            _previous.IsEnabled = !_installing && _service!.CanGoBack;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            _previous.IsEnabled = false;
         }
     }
 
@@ -209,6 +240,36 @@ public sealed partial class App : Application
         {
             Trace.TraceError(e.ToString());
             return false;
+        }
+    }
+
+    // The tick appears once the choice is saved, after any change under way.
+    private async Task ToggleKeepPictureAsync()
+    {
+        try
+        {
+            // Throws on a file that can't be read, which a menu click shouldn't replace.
+            var keep = !Settings.Load(_service!.SettingsPath).KeepPicture;
+            await _service.SetKeepPictureAsync(keep);
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
+            _status.Header = "Couldn't change keeping the picture";
+        }
+
+        MarkKeepPicture();
+    }
+
+    private void MarkKeepPicture()
+    {
+        try
+        {
+            _keep.Header = (Settings.Load(_service!.SettingsPath).KeepPicture ? "\u2713 " : "") + KeepPictureText;
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError(e.ToString());
         }
     }
 
