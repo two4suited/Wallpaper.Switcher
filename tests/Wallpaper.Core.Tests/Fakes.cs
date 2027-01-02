@@ -9,8 +9,12 @@ internal sealed class FakeSetter : IWallpaperSetter
     public bool Fail { get; set; }
     public bool Filled { get; private set; }
 
-    public Task SetAsync(string imagePath, bool fill, CancellationToken cancellationToken = default)
+    /// <summary>Holds each change until it completes.</summary>
+    public Task Hold { get; set; } = Task.CompletedTask;
+
+    public async Task SetAsync(string imagePath, bool fill, CancellationToken cancellationToken = default)
     {
+        await Hold;
         if (Fail)
         {
             throw new InvalidOperationException("Nope.");
@@ -18,7 +22,6 @@ internal sealed class FakeSetter : IWallpaperSetter
 
         Applied.Add(imagePath);
         Filled = fill;
-        return Task.CompletedTask;
     }
 }
 

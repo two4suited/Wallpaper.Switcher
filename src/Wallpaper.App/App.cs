@@ -87,7 +87,13 @@ public sealed partial class App : Application
         var favorite = new NativeMenuItem { Header = "Save to favorites" };
         favorite.Click += (_, _) => SaveFavorite();
 
-        _hide.Click += async (_, _) => await ChangeAsync("Don't show this again", s => s.HideAsync());
+        _hide.Click += async (_, _) =>
+        {
+            if (!AskForMissingKey())
+            {
+                await ChangeAsync("Don't show this again", s => s.HideAsync());
+            }
+        };
 
         _info.Click += (_, _) => OpenInfo();
 

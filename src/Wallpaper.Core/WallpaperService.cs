@@ -124,6 +124,13 @@ public sealed partial class WallpaperService
 
         // Step back through the days, wrapping to the newest.
         var index = state.SourceId == source.Id ? photos.ToList().FindIndex(p => p.Id == state.PhotoId) : -1;
+        // One no longer listed, such as a hidden one, steps back to the next older, or wraps to the newest.
+        if (index < 0 && state.SourceId == source.Id)
+        {
+            var older = photos.ToList().FindIndex(p => string.CompareOrdinal(p.Id, state.PhotoId) < 0);
+            index = older < 0 ? -1 : older - 1;
+        }
+
         var newest = photos[0].Id;
         if (state.SourceId == source.Id && string.CompareOrdinal(state.NewestSeenId, newest) > 0)
         {
@@ -306,7 +313,8 @@ public sealed partial class WallpaperService
 
                 // With this source's picture already up, keep it and try today's again later. Moving on to an
                 // older one would change the wallpaper on every tick for as long as today's can't be had.
-                if (newest && State.SourceId == source.Id)
+                // A hidden picture is not one to keep, so then the older ones are tried.
+                if (newest && State.SourceId == source.Id && !IsHidden(State))
                 {
                     throw;
                 }

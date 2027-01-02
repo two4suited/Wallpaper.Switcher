@@ -97,15 +97,15 @@ public sealed partial class WallpaperService
         try
         {
             return File.Exists(_hiddenPath)
-                ? JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(_hiddenPath)) ?? []
-                : [];
+                ? new HashSet<string>(JsonSerializer.Deserialize<string[]>(File.ReadAllText(_hiddenPath)) ?? [], HiddenKeys.Instance)
+                : new HashSet<string>(HiddenKeys.Instance);
         }
         catch (JsonException e)
         {
             // A damaged list mustn't stop the wallpaper; a copy is kept, since the next hide replaces it.
             System.Diagnostics.Trace.TraceError($"The hidden list can't be read: {e.Message}");
             File.Copy(_hiddenPath, _hiddenPath + ".bak", overwrite: true);
-            return [];
+            return new HashSet<string>(HiddenKeys.Instance);
         }
     }
 
@@ -115,5 +115,18 @@ public sealed partial class WallpaperService
         // Replaced in one step, so a crash can't lose the list.
         File.WriteAllText(_hiddenPath + ".tmp", JsonSerializer.Serialize(hidden));
         File.Move(_hiddenPath + ".tmp", _hiddenPath, overwrite: true);
+    }
+
+    // Paths in the user's folder ignore case, as Windows and macOS usually do. A source's ids don't.
+    private sealed class HiddenKeys : IEqualityComparer<string>
+    {
+        public static readonly HiddenKeys Instance = new();
+
+        public bool Equals(string? x, string? y) => Comparer(x).Equals(x, y);
+
+        public int GetHashCode(string key) => Comparer(key).GetHashCode(key);
+
+        private static StringComparer Comparer(string? key) =>
+            key?.StartsWith("folder:", StringComparison.OrdinalIgnoreCase) == true ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     }
 }

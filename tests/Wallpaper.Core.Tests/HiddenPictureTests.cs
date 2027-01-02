@@ -11,7 +11,13 @@ public sealed class HiddenPictureTests : IDisposable
     private readonly FakeSource _daily = new("daily", true, "20261226", "20261225", "20261224");
     private readonly FakeSource _pool = new("pool", false, "a", "b", "c");
 
-    private WallpaperService Create(params IPhotoSource[] sources) => new(new HttpClient(new FakeHandler(_ => FakeHandler.Image())),
+    // Pictures whose address ends in one of these don't download.
+    private readonly List<string> _broken = [];
+
+    private WallpaperService Create(params IPhotoSource[] sources) => new(new HttpClient(new FakeHandler(request =>
+            _broken.Any(b => request.RequestUri!.AbsoluteUri.EndsWith(b, StringComparison.Ordinal))
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+                : FakeHandler.Image())),
         _setter, sources.Length > 0 ? sources : [_daily, _pool], _root, Path.Combine(_root, "favorites"), _clock);
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
@@ -114,6 +120,105 @@ public sealed class HiddenPictureTests : IDisposable
 
         Assert.Empty(_setter.Applied);
         Assert.Equal(0, await service.ClearHiddenAsync());
+    }
+
+    [Fact]
+    public async Task Hiding_an_older_daily_picture_steps_further_back()
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        await service.NextAsync();
+
+        await service.HideAsync();
+        Assert.Equal("20261224", service.State.PhotoId);
+
+        // The oldest has nothing before it, so it wraps to the newest.
+        await service.HideAsync();
+        Assert.Equal("20261226", service.State.PhotoId);
+    }
+
+    [Theory]
+    [InlineData("daily")]
+    [InlineData("daily,pool")]
+    public async Task A_hidden_picture_is_replaced_even_if_the_next_newest_wont_download(string sources)
+    {
+        var service = Create();
+        await service.UpdateSettingsAsync(s => s with { Source = sources });
+        await service.RefreshAsync();
+        Assert.Equal("20261226", service.State.PhotoId);
+        _pool.Error = new SourceException("Down.");
+        _broken.AddRange(["20261225.jpg", "20261224.jpg"]);
+        await Assert.ThrowsAnyAsync<Exception>(() => service.HideAsync());
+
+        _broken.Remove("20261224.jpg");
+        await service.RefreshAsync();
+
+        Assert.Equal("20261224", service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task Two_quick_hides_hide_only_one_picture()
+    {
+        var service = Create();
+        await Use(service, "pool");
+        var release = new TaskCompletionSource();
+        _setter.Hold = release.Task;
+
+        var first = service.HideAsync();
+        var second = service.HideAsync();
+        release.SetResult();
+        await Task.WhenAll(first, second);
+
+        Assert.Equal(2, _setter.Applied.Count);
+        Assert.Equal(1, await service.ClearHiddenAsync());
+    }
+
+    [Fact]
+    public async Task A_damaged_list_is_replaced_and_a_copy_kept()
+    {
+        var path = Path.Combine(_root, "hidden.json");
+        var service = Create();
+        await Use(service, "pool");
+        File.WriteAllText(path, "{ nope");
+
+        await service.HideAsync();
+
+        Assert.Equal("{ nope", File.ReadAllText(path + ".bak"));
+        Assert.Equal(1, await service.ClearHiddenAsync());
+    }
+
+    [Fact]
+    public async Task Source_ids_that_differ_only_in_case_are_different_pictures()
+    {
+        _pool.Photos = ["a", "A"];
+        var service = Create();
+        await Use(service, "pool");
+        var hidden = service.State.PhotoId;
+
+        await service.HideAsync();
+
+        Assert.NotEqual(hidden, service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_folder_picture_stays_hidden_when_only_the_case_of_its_name_changes()
+    {
+        var folder = Path.Combine(_root, "mine");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "one.jpg"), "x");
+        File.WriteAllText(Path.Combine(folder, "two.jpg"), "x");
+        var service = Create(new FolderSource(folder));
+        await service.RefreshAsync();
+        var hidden = service.State.PhotoId!;
+        await service.HideAsync();
+
+        File.Move(Path.Combine(folder, hidden), Path.Combine(folder, hidden.ToUpperInvariant()));
+
+        for (var i = 0; i < 3; i++)
+        {
+            await service.NextAsync();
+            Assert.False(hidden.Equals(service.State.PhotoId, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     [Theory]
