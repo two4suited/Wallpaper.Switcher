@@ -247,6 +247,70 @@ public sealed class WallpaperServiceTests : IDisposable
         Assert.Equal("20261225", service.State.PhotoId);
     }
 
+    [Theory]
+    [InlineData("pool")]
+    [InlineData("bing-like")]
+    [InlineData("pool,bing-like")]
+    public async Task A_kept_picture_stays_through_daily_changes_and_cleanup(string sources)
+    {
+        var daily = new FakeSource("bing-like", true, "20261226");
+        WallpaperService Start() => new(new HttpClient(new FakeHandler(_ => FakeHandler.Image())), _setter,
+            [daily, _pool], _root, Path.Combine(_root, "favorites"), _clock);
+        var service = Start();
+        await service.UpdateSettingsAsync(s => s with { Source = sources });
+        await service.RefreshAsync();
+        await service.UpdateSettingsAsync(s => s with { KeepPicture = true });
+        var kept = _setter.Applied[^1];
+
+        _clock.Now = _clock.Now.AddDays(30);
+        daily.Photos = ["20270125", "20261226"];
+        var restarted = Start();
+        await restarted.RefreshAsync();
+
+        Assert.Single(_setter.Applied);
+        Assert.True(File.Exists(kept));
+
+        await restarted.ReapplyAsync();
+        Assert.Equal(kept, _setter.Applied[^1]);
+    }
+
+    [Fact]
+    public async Task Next_wallpaper_keeps_the_new_picture_instead()
+    {
+        var service = Create();
+        await UsePool(service);
+        await service.UpdateSettingsAsync(s => s with { KeepPicture = true });
+        var first = _setter.Applied[^1];
+
+        await service.NextAsync();
+        var second = _setter.Applied[^1];
+        Assert.NotEqual(first, second);
+
+        _clock.Now = _clock.Now.AddDays(8);
+        await service.RefreshAsync();
+
+        Assert.Equal(2, _setter.Applied.Count);
+        Assert.True(File.Exists(second));
+
+        await service.UpdateSettingsAsync(s => s with { KeepPicture = false });
+        await service.RefreshAsync();
+        Assert.Equal(3, _setter.Applied.Count);
+    }
+
+    [Fact]
+    public async Task A_kept_picture_that_has_gone_is_replaced()
+    {
+        var service = Create();
+        await UsePool(service);
+        await service.UpdateSettingsAsync(s => s with { KeepPicture = true });
+        File.Delete(_setter.Applied[^1]);
+        _clock.Now = _clock.Now.AddDays(1);
+
+        await service.RefreshAsync();
+
+        Assert.Equal(2, _setter.Applied.Count);
+    }
+
     [Fact]
     public async Task Keeping_pictures_keeps_them()
     {

@@ -55,6 +55,12 @@ public sealed partial class WallpaperService
         // Old pictures go even on a day when the wallpaper stays.
         Prune();
 
+        // A kept picture that has gone missing can't be kept, so changes go on as usual.
+        if (settings.KeepPicture && state.FileName is { } kept && File.Exists(Path.Combine(_cacheFolder, kept)))
+        {
+            return;
+        }
+
         // Several sources take turns, one a day.
         if (selected.Count > 1)
         {
