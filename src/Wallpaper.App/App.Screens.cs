@@ -9,10 +9,18 @@ public sealed partial class App
     // One change raises several events, and a new screen takes a moment to be ready, so wait for things to settle.
     private readonly DispatcherTimer _reapply = new() { Interval = TimeSpan.FromSeconds(1) };
 
+    private bool _reapplying;
+
     private void WatchScreens()
     {
         _reapply.Tick += async (_, _) =>
         {
+            // One at a time: while one waits for a download, keep ticking instead of queueing more behind it.
+            if (_reapplying)
+            {
+                return;
+            }
+
             _reapply.Stop();
             await ReapplyAsync();
         };
@@ -42,6 +50,7 @@ public sealed partial class App
 
         // Counted as a change, so an update doesn't restart the app in the middle of it.
         _changes++;
+        _reapplying = true;
         try
         {
             await _service!.ReapplyAsync();
@@ -53,6 +62,7 @@ public sealed partial class App
         finally
         {
             _changes--;
+            _reapplying = false;
         }
     }
 }
