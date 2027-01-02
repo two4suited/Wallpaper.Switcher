@@ -128,7 +128,7 @@ public sealed partial class App
             }
 
             // Show the result without making the window wait for a download.
-            var newFolder = after.SourceIds is ["folder"] && before.PhotoFolder != after.PhotoFolder;
+            var newFolder = after.SourceIds is ["folder"] && before.PhotoFolder != after.PhotoFolder && !after.KeepPicture;
             var resize = before.FillScreen != after.FillScreen;
             _ = RunAsync(async s =>
             {

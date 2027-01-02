@@ -43,9 +43,11 @@ Needs the .NET 11 SDK.
 dotnet run --project src/Wallpaper.App
 ```
 
-The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
+The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Keep this picture**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
 
 The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep. It also sets the current picture again when a display is connected or changed, after sleep, and on macOS when you switch to another Space. This replaces a wallpaper you set by hand while the app is running.
+
+Tick **Keep this picture** to stop the daily change. The picture stays, also after a restart, and is never cleaned up while it is on screen. **Next wallpaper** still changes it, and the new picture is then the one kept. Changing the sources or the photo folder in Settings doesn't change a kept picture until you choose **Next wallpaper** or untick it. Untick it and daily changes resume at the next check, within 30 minutes. If the kept download is deleted by hand, the next daily change replaces it once, and the replacement is then kept.
 
 ## Run in the background
 
