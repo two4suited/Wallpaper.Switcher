@@ -1,6 +1,6 @@
 # Wallpaper.Switcher
 
-A tray app that sets a new wallpaper of an interesting place every day, from the sources you choose. Built with .NET and Avalonia for Windows and macOS.
+A tray app that sets a new wallpaper of an interesting place every day, or as often as you choose, from the sources you choose. Built with .NET and Avalonia for Windows and macOS.
 
 ## Install
 
@@ -27,7 +27,16 @@ dotnet run --project src/Wallpaper.App
 
 The icon appears in the Windows tray or the Mac menu bar. The menu has **Next wallpaper**, **Save to favorites** (copies to `Pictures/Wallpaper.Switcher Favorites`), **Read more about this picture**, **Settings...**, **Start at login** and **Quit**. Only one copy runs at a time.
 
-The wallpaper changes daily. The app checks every 30 minutes, so it also catches up after sleep. It also sets the current picture again when a display is connected or changed, after sleep, and on macOS when you switch to another Space. This replaces a wallpaper you set by hand while the app is running.
+The wallpaper changes daily unless you choose otherwise (see [How often it changes](#how-often-it-changes)). It also sets the current picture again when a display is connected or changed, after sleep, and on macOS when you switch to another Space. This replaces a wallpaper you set by hand while the app is running.
+
+### How often it changes
+
+**Change the wallpaper** in Settings offers every hour, every 3 hours, every day (the default) and every week. The app checks every 30 minutes, so a change can be up to half an hour late, and one that came due while the computer slept happens within half an hour of waking. Daily and weekly count calendar days. **Next wallpaper** changes it at once and starts the interval again.
+
+Sources that publish a picture of the day (Bing, Wikimedia picture of the day and NASA) have nothing new to offer more often than that:
+
+- With one of them chosen alone, hourly and every 3 hours behave like daily: the wallpaper changes when a new picture is published. Weekly changes it once a week.
+- With several sources and an interval shorter than a day, each daily source gets at most one turn a day, and only with a picture you haven't seen. The other sources fill the remaining turns. If only daily sources are chosen, the picture stays until one of them has something to show.
 
 ## Run in the background
 
@@ -69,9 +78,9 @@ Turn it off before deleting the app.
 | NASA picture of the day | None. Reads NASA's Astronomy Picture of the Day feed. |
 | My photo folder | Put JPG or PNG files in `Pictures/Wallpaper.Switcher Photos`, or choose a folder in Settings |
 
-You can tick more than one source in Settings. They take turns, one picture a day, **Next wallpaper** moves to the next one, and one that isn't working is skipped. A daily source shows its newest picture you haven't seen when its turn comes.
+You can tick more than one source in Settings. They take turns, one picture each time the wallpaper changes, **Next wallpaper** moves to the next one, and one that isn't working is skipped. A daily source shows its newest picture you haven't seen when its turn comes.
 
-**Settings...** in the menu sets the sources, the picture size, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
+**Settings...** in the menu sets the sources, how often the wallpaper changes, the picture size, the National Park Service key, your photo folder, starting at login and automatic updates. The key is saved in a settings file on your computer, not encrypted, and is sent only to the Park Service.
 
 If something doesn't work, `log.txt` records what happened. It is in `~/Library/Application Support/Wallpaper.Switcher` on macOS and `%LOCALAPPDATA%\Wallpaper.Switcher` on Windows.
 

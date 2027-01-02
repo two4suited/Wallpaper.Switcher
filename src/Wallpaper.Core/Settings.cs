@@ -34,6 +34,9 @@ public sealed record Settings
     /// <summary>Whether pictures cover the screen, cropped where the shapes differ, instead of showing all of each.</summary>
     public bool FillScreen { get; init; }
 
+    /// <summary>Hours between wallpaper changes. A day or more counts in calendar days.</summary>
+    public int ChangeHours { get; init; } = 24;
+
     /// <summary>Reads the file, or returns defaults if there is none. A broken file throws so it is never overwritten.</summary>
     public static Settings Load(string path) =>
         File.Exists(path) ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? new Settings() : new Settings();

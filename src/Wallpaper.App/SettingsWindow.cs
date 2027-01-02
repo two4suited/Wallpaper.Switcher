@@ -32,6 +32,8 @@ internal sealed class SettingsWindow : Window
         HorizontalAlignment = HorizontalAlignment.Stretch,
     };
 
+    private readonly List<int> _changeChoices = [.. ChangeSchedule.Choices];
+    private readonly ComboBox _change = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _npsKey = new() { PasswordChar = '\u2022', PlaceholderText = "Only needed for the National Park Service" };
     private readonly TextBox _folder = new() { PlaceholderText = "Pictures/Wallpaper.Switcher Photos" };
     private readonly CheckBox _autoUpdate = new() { Content = "Update automatically" };
@@ -69,6 +71,15 @@ internal sealed class SettingsWindow : Window
         }
 
         _fill.SelectedIndex = settings.FillScreen ? 1 : 0;
+        // A number typed into the file gets its own entry, so it is shown as it is.
+        var hours = new ChangeSchedule(settings.ChangeHours).Hours;
+        if (!_changeChoices.Contains(hours))
+        {
+            _changeChoices.Add(hours);
+        }
+
+        _change.ItemsSource = _changeChoices.Select(ChangeSchedule.Label).ToList();
+        _change.SelectedIndex = _changeChoices.IndexOf(hours);
         _npsKey.Text = settings.NpsApiKey;
         _folder.Text = settings.PhotoFolder;
         _autoUpdate.IsChecked = settings.AutoUpdate;
@@ -108,6 +119,8 @@ internal sealed class SettingsWindow : Window
             {
                 Source = string.Join(',', _sources.Where(s => s.Box.IsChecked == true).Select(s => s.Id)),
                 FillScreen = _fill.SelectedIndex == 1,
+                // An untouched choice leaves the file's own number, even one out of range.
+                ChangeHours = _changeChoices[_change.SelectedIndex] == hours ? settings.ChangeHours : _changeChoices[_change.SelectedIndex],
                 NpsApiKey = _npsKey.Text ?? "",
                 PhotoFolder = _folder.Text ?? "",
                 AutoUpdate = _autoUpdate.IsChecked == true,
@@ -159,6 +172,7 @@ internal sealed class SettingsWindow : Window
             Children =
             {
                 Label("Photo sources (several take turns)"), _sourceGrid,
+                Label("Change the wallpaper"), _change,
                 Label("Picture size"), _fill,
                 key,
                 Label("Photo folder"), Beside(_folder, browse),

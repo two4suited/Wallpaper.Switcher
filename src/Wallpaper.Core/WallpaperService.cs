@@ -55,12 +55,24 @@ public sealed partial class WallpaperService
         // Old pictures go even on a day when the wallpaper stays.
         Prune();
 
-        // Several sources take turns, one a day.
+        var schedule = new ChangeSchedule(settings.ChangeHours);
+        var due = schedule.IsDue(state, _time.GetUtcNow(), Today);
+
+        // Several sources take turns, one each time a change is due.
         if (selected.Count > 1)
         {
-            if (state.ChangedOn != Today || selected.All(s => s.Id != state.SourceId))
+            var dropped = selected.All(s => s.Id != state.SourceId);
+            if (due || dropped)
             {
-                await TakeTurnAsync(InTurn(selected, state.SourceId), settings, cancellationToken);
+                // More often than daily, a daily publisher gets one turn a day, so the others fill the rest.
+                var turn = InTurn(selected, state.SourceId);
+                var limit = schedule.IsShorterThanADay && !dropped;
+                if (limit)
+                {
+                    turn = turn.Where(s => !s.PublishesDaily || state.DailyShownOn.GetValueOrDefault(s.Id) != Today);
+                }
+
+                await TakeTurnAsync(turn, settings, cancellationToken, unseenDailyOnly: limit);
             }
 
             return;
@@ -69,8 +81,8 @@ public sealed partial class WallpaperService
         var source = selected[0];
         var sameSource = state.SourceId == source.Id;
 
-        // Only a daily publisher needs asking more than once a day.
-        if (sameSource && state.ChangedOn == Today && !source.PublishesDaily)
+        // Only a daily publisher needs asking before a change is due, unless changes are further apart than its pictures.
+        if (sameSource && !due && (!source.PublishesDaily || schedule.IsLongerThanADay))
         {
             return;
         }
@@ -203,7 +215,8 @@ public sealed partial class WallpaperService
     }
 
     // Shows a picture from the first of these that has one, so one that is down or unset doesn't stop the rest.
-    private async Task TakeTurnAsync(IEnumerable<IPhotoSource> turn, Settings settings, CancellationToken cancellationToken)
+    private async Task TakeTurnAsync(IEnumerable<IPhotoSource> turn, Settings settings, CancellationToken cancellationToken,
+        bool unseenDailyOnly = false)
     {
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
         foreach (var source in turn)
@@ -218,6 +231,16 @@ public sealed partial class WallpaperService
                     ? photos.OrderBy(p => history.LastIndexOf(Key(source, p))).ToList()
                     : InOrder(source, photos, State);
                 var today = source.PublishesDaily && !history.Contains(Key(source, photos[0]));
+                if (unseenDailyOnly && source.PublishesDaily)
+                {
+                    candidates = candidates.Where(p => !history.Contains(Key(source, p)) && !_unfit.Contains(Key(source, p))).ToList();
+                    if (!candidates.Any())
+                    {
+                        // Nothing new is published yet, so this turn goes to the next source.
+                        continue;
+                    }
+                }
+
                 // Remembered, so that leaving only this source doesn't show its newest again.
                 var newest = source.PublishesDaily ? photos[0].Id : null;
                 await ApplyAsync(source, candidates, newest, cancellationToken, today);
@@ -356,7 +379,7 @@ public sealed partial class WallpaperService
         if (daily && state.SourceId == source.Id)
         {
             // Nothing new suits the screen: keep what is there, and count today's as seen.
-            (state with { NewestSeenId = newestSeen, ChangedOn = Today }).Save(_statePath);
+            (state with { NewestSeenId = newestSeen, ChangedOn = Today, ChangedAt = _time.GetUtcNow() }).Save(_statePath);
             return;
         }
 
@@ -417,6 +440,12 @@ public sealed partial class WallpaperService
         await _setter.SetAsync(path, Settings.Load(SettingsPath).FillScreen, cancellationToken);
 
         var history = State.History.Where(h => h != key).Append(key).TakeLast(HistoryLength).ToList();
+        var dailyShownOn = new Dictionary<string, DateOnly>(State.DailyShownOn);
+        if (source.PublishesDaily)
+        {
+            dailyShownOn[source.Id] = Today;
+        }
+
         new AppState
         {
             SourceId = source.Id,
@@ -427,6 +456,8 @@ public sealed partial class WallpaperService
             Description = photo.Description,
             InfoUrl = photo.InfoUrl,
             ChangedOn = Today,
+            ChangedAt = _time.GetUtcNow(),
+            DailyShownOn = dailyShownOn,
             NewestSeenId = newestSeen,
             History = history,
         }.Save(_statePath);
