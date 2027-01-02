@@ -61,24 +61,48 @@ public sealed partial class WallpaperService
         _automatic = true;
         try
         {
-            await ChangeIfDueAsync(cancellationToken);
-
-            // A display added since, or a picture gone from one.
-            var settings = Settings.Load(SettingsPath);
-            if (await FitAsync(settings, retry: true, cancellationToken) || _unset)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+            try
             {
-                var pictures = State.Shown.Where(IsDownloaded).ToList();
-                if (pictures.Count > 0)
-                {
-                    await SetScreenAsync(pictures, settings, cancellationToken);
-                }
+                await ChangeIfDueAsync(cancellationToken);
             }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+            }
+
+            // Also after a change that failed: what is already up may still need setting.
+            try
+            {
+                await RepairAsync(cancellationToken);
+            }
+            catch (Exception e) when (failure is not null && !cancellationToken.IsCancellationRequested)
+            {
+                // The change's own failure is the one to report.
+                System.Diagnostics.Trace.TraceError(e.Message);
+            }
+
+            failure?.Throw();
         }
         finally
         {
             _automatic = false;
         }
     }, cancellationToken);
+
+    // A display added since, a picture gone from one, or a screen that couldn't be set.
+    private async Task RepairAsync(CancellationToken cancellationToken)
+    {
+        var settings = Settings.Load(SettingsPath);
+        if (await FitAsync(settings, retry: true, cancellationToken) || _unset)
+        {
+            var pictures = State.Shown.Where(IsDownloaded).ToList();
+            if (pictures.Count > 0)
+            {
+                await SetScreenAsync(pictures, settings, cancellationToken);
+            }
+        }
+    }
 
     private async Task ChangeIfDueAsync(CancellationToken cancellationToken)
     {
@@ -245,12 +269,7 @@ public sealed partial class WallpaperService
 
         var pictures = Usable(earlier[index], hidden, settings.PicturePerDisplay);
         var previous = pictures[0];
-
-        // One from a time with fewer displays is filled now, not at some later check.
-        var restored = pictures.Count;
         var displays = await DisplaysAsync(settings, cancellationToken) ?? 1;
-        await FillAsync(pictures, displays, FillOrder(settings, previous.SourceId), settings, false, cancellationToken);
-        _unfilled = pictures.Count < displays ? Attempt(pictures, displays) : null;
         await SetScreenAsync(pictures, settings, cancellationToken);
 
         // The outgoing picture isn't added, so going back again goes further back.
@@ -268,11 +287,23 @@ public sealed partial class WallpaperService
         {
             ChangedOn = Today,
             ChangedAt = _time.GetUtcNow(),
-            DailyShownOn = Seen(state, [.. pictures.Skip(restored)]).DailyShownOn,
+            DailyShownOn = state.DailyShownOn,
             History = history.TakeLast(HistoryLength).ToList(),
             Earlier = earlier.Take(index).ToList(),
             RestoredUnder = settings.Source,
         }.Showing(pictures) with { NewestSeenId = newestSeen }).Save(_statePath);
+
+        // One from a time with fewer displays is filled now, not at some later check. Only once it is up, so that
+        // nothing waits for the network.
+        var restored = pictures.Count;
+        await FillAsync(pictures, displays, FillOrder(settings, previous.SourceId), settings, false, cancellationToken);
+        _unfilled = pictures.Count < displays ? Attempt(pictures, displays) : null;
+        if (pictures.Count > restored)
+        {
+            SaveAdjusted(pictures);
+            await SetScreenAsync(pictures, settings, cancellationToken);
+        }
+
         Prune();
     }, cancellationToken);
 
@@ -306,6 +337,8 @@ public sealed partial class WallpaperService
             File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
         }
 
+        // Until it succeeds, so that a failure is retried by the next refresh.
+        _unset = true;
         await (paths.Count == 1
             ? _setter.SetAsync(paths[0], settings.FillScreen, cancellationToken)
             : _setter.SetEachAsync(paths, settings.FillScreen, cancellationToken));
@@ -410,9 +443,16 @@ public sealed partial class WallpaperService
     }
 
     // With a picture per display, one that has gone missing is replaced by itself, so any left is enough.
-    private bool CanKeep(AppState state, Settings settings) => settings.PicturePerDisplay
-        ? state.Shown.Any(IsDownloaded)
-        : state.FileName is { } name && File.Exists(Path.Combine(_cacheFolder, name));
+    private bool CanKeep(AppState state, Settings settings)
+    {
+        if (!settings.PicturePerDisplay)
+        {
+            return state.FileName is { } name && File.Exists(Path.Combine(_cacheFolder, name)) && !IsHidden(state);
+        }
+
+        var hidden = LoadHidden();
+        return state.Shown.Any(p => IsDownloaded(p) && !hidden.Contains(HiddenKey(p)));
+    }
 
     // In the order the sources are listed. Names nobody knows are ignored.
     private IReadOnlyList<IPhotoSource> Selected(Settings settings)

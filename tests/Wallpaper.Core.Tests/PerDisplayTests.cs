@@ -414,6 +414,98 @@ public sealed class PerDisplayTests : IDisposable
         Assert.Equal(Files(service), _setter.Screens);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_display_change_whose_set_failed_is_retried_by_the_next_refresh(int connected)
+    {
+        var service = Create();
+        await service.RefreshAsync();
+        _setter.Displays = 1;
+        await service.ReapplyAsync();
+        if (connected == 1)
+        {
+            _setter.Displays = 2;
+            await service.ReapplyAsync();
+        }
+
+        // Nothing saved changes for a display that returns or goes, so only the failed set says to try again.
+        _setter.Displays = connected;
+        _setter.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReapplyAsync());
+        var applied = _setter.Applied.Count;
+
+        _setter.Fail = false;
+        await service.RefreshAsync();
+
+        Assert.Equal(applied + 1, _setter.Applied.Count);
+        Assert.Equal(Files(service), _setter.Screens);
+    }
+
+    [Fact]
+    public async Task Going_back_shows_the_restored_picture_before_asking_for_more()
+    {
+        _setter.Displays = 1;
+        var service = Create();
+        await service.RefreshAsync();
+        var first = service.State.PhotoId;
+        await service.NextAsync();
+        _setter.Displays = 2;
+        var held = new TaskCompletionSource();
+        _pool.Hold = held.Task;
+
+        var going = service.PreviousAsync();
+        while (service.State.PhotoId != first && !going.IsCompleted)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.False(going.IsCompleted);
+        Assert.Equal(first, service.State.PhotoId);
+        Assert.Single(_setter.Screens.Distinct());
+
+        held.SetResult();
+        await going;
+        Assert.Equal(2, _setter.Screens.Distinct().Count());
+        Assert.Equal(Files(service), _setter.Screens);
+    }
+
+    [Fact]
+    public async Task A_kept_set_with_nothing_left_but_hidden_pictures_is_replaced()
+    {
+        var service = Create(hours: 1);
+        await service.RefreshAsync();
+        await service.SetKeepPictureAsync(true);
+        var other = service.OnScreen[1];
+        File.Delete(Files(service)[0]);
+        File.WriteAllText(Path.Combine(_root, "hidden.json"), $"[\"pool:{other.PhotoId}\"]");
+        _clock.Now = _clock.Now.AddDays(1);
+
+        await service.RefreshAsync();
+
+        Assert.DoesNotContain(other.PhotoId, Ids(service));
+        Assert.Equal(Files(service), _setter.Screens);
+        Assert.All(Files(service), f => Assert.True(File.Exists(f)));
+    }
+
+    [Fact]
+    public async Task A_screen_still_unset_is_set_even_when_the_due_change_fails()
+    {
+        var service = Create(hours: 1);
+        await service.RefreshAsync();
+        _setter.Displays = 1;
+        _setter.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReapplyAsync());
+        _setter.Fail = false;
+        _pool.Error = new SourceException("Offline.");
+        _clock.Now = _clock.Now.AddHours(2);
+        var applied = _setter.Applied.Count;
+
+        await Assert.ThrowsAsync<SourceException>(() => service.RefreshAsync());
+
+        Assert.Equal(applied + 1, _setter.Applied.Count);
+    }
+
     [Fact]
     public async Task A_state_saved_before_this_option_still_loads()
     {
