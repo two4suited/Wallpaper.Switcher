@@ -34,6 +34,22 @@ internal static class Program
 
         StartLog();
 
+        // The same as Uninstall in Settings, for a terminal and for checking a build.
+        if (args is ["--uninstall"])
+        {
+            try
+            {
+                MacUninstall.Run(StartupRegistrations.ForCurrentPlatform());
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e.Message);
+                Environment.ExitCode = 1;
+            }
+
+            return;
+        }
+
         // A downloaded update is put in place before anything else starts.
         if (UpdateAtStartup())
         {
