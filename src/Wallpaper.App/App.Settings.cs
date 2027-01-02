@@ -46,7 +46,8 @@ public sealed partial class App
                     new PictureActions(
                         (days, favorites) => _service!.FindCleanupAsync(days, favorites),
                         cleanup => _service!.DeleteAsync(cleanup),
-                        OpenFavorites));
+                        OpenFavorites,
+                        () => _service!.ClearHiddenAsync()));
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();
             }

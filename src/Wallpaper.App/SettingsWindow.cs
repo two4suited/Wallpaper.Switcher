@@ -20,7 +20,8 @@ internal sealed record SettingsView(
 internal sealed record PictureActions(
     Func<int?, bool, Task<Cleanup>> Find,
     Func<Cleanup, Task<int>> Delete,
-    Action OpenFavorites);
+    Action OpenFavorites,
+    Func<Task<int>> ClearHidden);
 
 internal sealed class SettingsWindow : Window
 {
@@ -132,6 +133,23 @@ internal sealed class SettingsWindow : Window
         var openFavorites = new Button { Content = "Open favorites folder" };
         openFavorites.Click += (_, _) => pictures.OpenFavorites();
 
+        var clearHidden = new Button { Content = "Show hidden pictures again" };
+        var cleared = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        clearHidden.Click += async (_, _) =>
+        {
+            try
+            {
+                var count = await pictures.ClearHidden();
+                cleared.Text = count == 0 ? "No pictures are hidden."
+                    : $"{count} hidden picture{(count == 1 ? "" : "s")} can be shown again.";
+            }
+            catch (Exception e)
+            {
+                System.Diagnostics.Trace.TraceError(e.ToString());
+                cleared.Text = "Couldn't clear the hidden list.";
+            }
+        };
+
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -165,6 +183,7 @@ internal sealed class SettingsWindow : Window
                 _startAtLogin, _autoUpdate,
                 Label("Downloaded pictures"), _cleanup,
                 Label("Delete now"), _deleteRow, _favorites, _cleaned, openFavorites,
+                Label("Hidden pictures"), clearHidden, cleared,
                 _message, buttons,
             },
         };

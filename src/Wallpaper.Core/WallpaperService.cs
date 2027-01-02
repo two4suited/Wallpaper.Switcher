@@ -33,6 +33,7 @@ public sealed partial class WallpaperService
         _cacheFolder = Path.Combine(dataFolder, "images");
         _favoritesFolder = favoritesFolder;
         _statePath = Path.Combine(dataFolder, "state.json");
+        _hiddenPath = Path.Combine(dataFolder, "hidden.json");
         SettingsPath = Path.Combine(dataFolder, "settings.json");
         _time = time ?? TimeProvider.System;
     }
@@ -55,10 +56,13 @@ public sealed partial class WallpaperService
         // Old pictures go even on a day when the wallpaper stays.
         Prune();
 
+        // Still up only if moving off it failed after it was hidden.
+        var hidden = IsHidden(state);
+
         // Several sources take turns, one a day.
         if (selected.Count > 1)
         {
-            if (state.ChangedOn != Today || selected.All(s => s.Id != state.SourceId))
+            if (hidden || state.ChangedOn != Today || selected.All(s => s.Id != state.SourceId))
             {
                 await TakeTurnAsync(InTurn(selected, state.SourceId), settings, cancellationToken);
             }
@@ -67,7 +71,7 @@ public sealed partial class WallpaperService
         }
 
         var source = selected[0];
-        var sameSource = state.SourceId == source.Id;
+        var sameSource = !hidden && state.SourceId == source.Id;
 
         // Only a daily publisher needs asking more than once a day.
         if (sameSource && state.ChangedOn == Today && !source.PublishesDaily)
@@ -95,7 +99,10 @@ public sealed partial class WallpaperService
     }, cancellationToken);
 
     /// <summary>Shows a different photo from the current source now.</summary>
-    public Task NextAsync(CancellationToken cancellationToken = default) => Locked(async () =>
+    public Task NextAsync(CancellationToken cancellationToken = default) =>
+        Locked(() => ShowNextAsync(cancellationToken), cancellationToken);
+
+    private async Task ShowNextAsync(CancellationToken cancellationToken)
     {
         var settings = Settings.Load(SettingsPath);
         var selected = Selected(settings);
@@ -131,7 +138,7 @@ public sealed partial class WallpaperService
         {
             (State with { NewestSeenId = state.SourceId == source.Id ? state.NewestSeenId : State.PhotoId }).Save(_statePath);
         }
-    }, cancellationToken);
+    }
 
     /// <summary>Sets the current picture again, so a change to how it is shown takes effect.</summary>
     public Task ReapplyAsync(CancellationToken cancellationToken = default) => Locked(async () =>
@@ -233,12 +240,6 @@ public sealed partial class WallpaperService
         }
 
         failure?.Throw();
-    }
-
-    private static async Task<IReadOnlyList<Photo>> FetchAsync(IPhotoSource source, Settings settings, CancellationToken cancellationToken)
-    {
-        var photos = await source.GetPhotosAsync(settings, cancellationToken);
-        return photos.Count > 0 ? photos : throw new SourceException($"{source.Name} has no usable photos.");
     }
 
     // Photos not shown recently in random order, then the ones shown longest ago.
@@ -422,6 +423,7 @@ public sealed partial class WallpaperService
             SourceId = source.Id,
             PhotoId = photo.Id,
             FileName = name,
+            HiddenKey = HiddenKey(source, photo),
             Title = photo.Title,
             Credit = photo.Credit,
             Description = photo.Description,

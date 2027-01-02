@@ -11,6 +11,9 @@ public sealed record AppState
 
     public string? FileName { get; init; }
 
+    /// <summary>What hiding this picture records. Missing in a state saved by an older version.</summary>
+    public string? HiddenKey { get; init; }
+
     public string Title { get; init; } = "";
 
     public string Credit { get; init; } = "";
