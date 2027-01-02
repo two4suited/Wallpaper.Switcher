@@ -40,6 +40,9 @@ public sealed record Settings
     /// <summary>Whether the picture on screen stays until the user asks for another.</summary>
     public bool KeepPicture { get; init; }
 
+    /// <summary>Whether each display shows a different picture.</summary>
+    public bool PicturePerDisplay { get; init; }
+
     /// <summary>Reads the file, or returns defaults if there is none. A broken file throws so it is never overwritten.</summary>
     public static Settings Load(string path) =>
         File.Exists(path) ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? new Settings() : new Settings();

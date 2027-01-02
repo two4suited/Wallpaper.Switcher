@@ -56,6 +56,15 @@ public sealed class SettingsFormTests : IDisposable
     }
 
     [Fact]
+    public void Merging_takes_a_picture_per_display_only_if_it_was_changed()
+    {
+        var shown = new Settings();
+
+        Assert.True(SettingsForm.Merge(shown, shown, shown with { PicturePerDisplay = true }).PicturePerDisplay);
+        Assert.True(SettingsForm.Merge(shown with { PicturePerDisplay = true }, shown, shown).PicturePerDisplay);
+    }
+
+    [Fact]
     public void Saving_the_window_keeps_the_choice_to_keep_the_picture()
     {
         var shown = new Settings();
