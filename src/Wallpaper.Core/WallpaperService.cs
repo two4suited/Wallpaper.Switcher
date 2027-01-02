@@ -137,15 +137,7 @@ public sealed partial class WallpaperService
             var dropped = selected.All(s => s.Id != state.SourceId);
             if (hidden || due || dropped)
             {
-                // More often than daily, a daily publisher gets one turn a day, so the others fill the rest.
-                var turn = InTurn(selected, state.SourceId);
-                var limit = schedule.IsShorterThanADay && !dropped && !hidden;
-                if (limit)
-                {
-                    turn = turn.Where(s => !s.PublishesDaily || state.DailyShownOn.GetValueOrDefault(s.Id) != Today);
-                }
-
-                await TakeTurnAsync(turn, settings, cancellationToken, unseenDailyOnly: limit);
+                await TakeLimitedTurnAsync(selected, state, hidden || dropped, settings, cancellationToken);
             }
 
             return;
@@ -179,18 +171,44 @@ public sealed partial class WallpaperService
         }
     }
 
+    // A change the user didn't pick a picture for. More often than daily, a daily publisher gets one turn a day, so
+    // the others fill the rest.
+    private Task TakeLimitedTurnAsync(IReadOnlyList<IPhotoSource> selected, AppState state, bool mustReplace,
+        Settings settings, CancellationToken cancellationToken)
+    {
+        var turn = InTurn(selected, state.SourceId);
+        // With nothing shown yet there is no turn to have had.
+        var limit = new ChangeSchedule(settings.ChangeHours).IsShorterThanADay && state.SourceId is not null;
+        IEnumerable<IPhotoSource> lastResort = [];
+        if (limit)
+        {
+            // A picture that has to go is replaced even if only a daily source's second turn can do it.
+            if (mustReplace)
+            {
+                lastResort = turn.Where(s => s.PublishesDaily);
+            }
+
+            turn = turn.Where(s => !s.PublishesDaily || state.DailyShownOn.GetValueOrDefault(s.Id) != Today);
+        }
+
+        return TakeTurnAsync(turn, settings, cancellationToken, unseenDailyOnly: limit, lastResort);
+    }
+
     /// <summary>Shows a different photo from the current source now.</summary>
     public Task NextAsync(CancellationToken cancellationToken = default) =>
         Locked(() => ShowNextAsync(cancellationToken), cancellationToken);
 
-    private async Task ShowNextAsync(CancellationToken cancellationToken)
+    private async Task ShowNextAsync(CancellationToken cancellationToken, bool hiding = false)
     {
         var settings = Settings.Load(SettingsPath);
         var selected = Selected(settings);
         var state = State;
         if (selected.Count > 1)
         {
-            await TakeTurnAsync(InTurn(selected, state.SourceId), settings, cancellationToken);
+            // Hiding only asks for the picture to go, so the daily limit still counts.
+            await (hiding
+                ? TakeLimitedTurnAsync(selected, state, true, settings, cancellationToken)
+                : TakeTurnAsync(InTurn(selected, state.SourceId), settings, cancellationToken));
             return;
         }
 
@@ -468,17 +486,24 @@ public sealed partial class WallpaperService
 
     // Shows a picture from the first of these that has one, so one that is down or unset doesn't stop the rest.
     private async Task TakeTurnAsync(IEnumerable<IPhotoSource> turn, Settings settings, CancellationToken cancellationToken,
-        bool unseenDailyOnly = false)
+        bool unseenDailyOnly = false, IEnumerable<IPhotoSource>? lastResort = null)
     {
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
-        foreach (var source in turn)
+        // The last resort is tried only when the turn showed nothing, and without the limit. A source that couldn't
+        // even list its pictures isn't asked again.
+        var unlisted = new HashSet<IPhotoSource>();
+        var entries = turn.Select(s => (s, unseenDailyOnly))
+            .Concat((lastResort ?? []).Where(s => !unlisted.Contains(s)).Select(s => (s, false)));
+        foreach (var (source, limited) in entries)
         {
+            var listed = false;
             try
             {
                 var photos = await FetchAsync(source, settings, cancellationToken);
-                var candidates = Candidates(source, photos, unseenDailyOnly);
+                listed = true;
+                var candidates = Candidates(source, photos, limited);
                 var today = source.PublishesDaily && !State.History.Contains(Key(source, photos[0]));
-                if (unseenDailyOnly && source.PublishesDaily && !candidates.Any())
+                if (limited && source.PublishesDaily && !candidates.Any())
                 {
                     // Nothing new is published yet, so this turn goes to the next source.
                     continue;
@@ -488,13 +513,19 @@ public sealed partial class WallpaperService
                 var newest = source.PublishesDaily ? photos[0].Id : null;
                 // The others fill any displays this one can't, in the same order.
                 await ApplyAsync(source, candidates, newest, cancellationToken, today,
-                    others: turn.SkipWhile(s => s != source).Skip(1), spare: photos, unseenDailyOnly: unseenDailyOnly);
+                    others: (limited == unseenDailyOnly ? turn : lastResort ?? []).SkipWhile(s => s != source).Skip(1)
+                        .Where(s => !unlisted.Contains(s)),
+                    spare: photos, unseenDailyOnly: limited);
                 return;
             }
             catch (Exception e) when (IsSourceFailure(e, cancellationToken))
             {
                 System.Diagnostics.Trace.TraceError($"{source.Name}: {e.Message}");
                 failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+                if (!listed)
+                {
+                    unlisted.Add(source);
+                }
             }
         }
 
@@ -576,7 +607,7 @@ public sealed partial class WallpaperService
         }
 
         var state = State;
-        if (daily && state.SourceId == source.Id)
+        if (daily && state.SourceId == source.Id && !IsHidden(state))
         {
             // Nothing new suits the screen: keep what is there, and count today's as seen.
             // Between changes more than a day apart, the change stays due, so a newer picture isn't waited on for a week.

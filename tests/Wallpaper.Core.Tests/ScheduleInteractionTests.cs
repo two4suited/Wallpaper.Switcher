@@ -212,4 +212,120 @@ public sealed class ScheduleInteractionTests : IDisposable
         Assert.True(await changing);
         Assert.False(Settings.Load(service.SettingsPath).KeepPicture);
     }
+
+    // Each daily source named has had its turn today, and the picture on screen is from a source not ticked.
+    private async Task<WallpaperService> WithDroppedPictureUp(string selected)
+    {
+        var second = new FakeSource("daily2", true, "20261226", "20261225");
+        var service = new WallpaperService(new HttpClient(new FakeHandler(_ => FakeHandler.Image())), _setter,
+            [_daily, _pool, second, new FakeSource("other", false, "x")], _root, Path.Combine(_root, "favorites"), _clock);
+        foreach (var source in new[] { "daily", "daily2", "other" })
+        {
+            new Settings { Source = source, ChangeHours = 1 }.Save(service.SettingsPath);
+            await service.RefreshAsync();
+        }
+
+        new Settings { Source = selected, ChangeHours = 1 }.Save(service.SettingsPath);
+        return service;
+    }
+
+    [Fact]
+    public async Task A_dropped_picture_is_not_replaced_by_a_daily_source_that_had_its_turn()
+    {
+        var service = await WithDroppedPictureUp("daily,pool");
+
+        await service.RefreshAsync();
+
+        Assert.Equal("pool", service.State.SourceId);
+    }
+
+    [Fact]
+    public async Task A_daily_source_gets_a_second_turn_when_the_others_cannot_replace_the_picture()
+    {
+        var service = await WithDroppedPictureUp("daily,pool");
+        _pool.Error = new SourceException("Down.");
+
+        await service.RefreshAsync();
+
+        Assert.Equal("daily", service.State.SourceId);
+    }
+
+    [Fact]
+    public async Task Only_daily_sources_still_replace_a_dropped_picture()
+    {
+        var service = await WithDroppedPictureUp("daily,daily2");
+
+        await service.RefreshAsync();
+
+        Assert.Equal("daily", service.State.SourceId);
+    }
+
+    [Fact]
+    public async Task A_daily_source_that_cannot_be_listed_is_asked_once()
+    {
+        var service = await WithDroppedPictureUp("daily,pool");
+        _daily.Error = _pool.Error = new SourceException("Down.");
+        _clock.Now += TimeSpan.FromDays(1);
+        var before = _daily.Fetches;
+
+        await Assert.ThrowsAsync<SourceException>(() => service.RefreshAsync());
+
+        Assert.Equal(before + 1, _daily.Fetches);
+    }
+
+    [Fact]
+    public async Task A_hidden_picture_is_not_replaced_by_a_daily_source_that_had_its_turn()
+    {
+        var service = Create("daily,pool", 1);
+        await service.RefreshAsync();
+        await ChangesAfter(service, TimeSpan.FromHours(1));
+        var hidden = service.State.PhotoId;
+        File.WriteAllText(Path.Combine(_root, "hidden.json"), $"""["pool:{hidden}"]""");
+
+        await service.RefreshAsync();
+
+        Assert.Equal("pool", service.State.SourceId);
+        Assert.NotEqual(hidden, service.State.PhotoId);
+    }
+
+    [Fact]
+    public async Task A_hidden_picture_is_not_recorded_as_a_change_when_nothing_suits()
+    {
+        var service = Create("daily,pool", 1, r =>
+        {
+            if (r.RequestUri!.AbsolutePath != "/20261227.jpg")
+            {
+                return FakeHandler.Image();
+            }
+
+            var content = new ByteArrayContent([1, 2, 3]);
+            content.Headers.ContentType = new("image/jpeg");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        });
+        _daily.Photos = ["20261226"];
+        await service.RefreshAsync();
+        var changedAt = service.State.ChangedAt;
+        File.WriteAllText(Path.Combine(_root, "hidden.json"), """["daily:20261226"]""");
+        _daily.Photos = ["20261227", "20261226"];
+        _pool.Error = new SourceException("Down.");
+        _clock.Now += TimeSpan.FromDays(1);
+
+        await Assert.ThrowsAsync<SourceException>(() => service.RefreshAsync());
+
+        Assert.Equal(changedAt, service.State.ChangedAt);
+    }
+
+    [Fact]
+    public async Task Hiding_does_not_give_a_daily_source_a_second_turn()
+    {
+        var service = Create("daily,pool", 1);
+        await service.RefreshAsync();
+        await ChangesAfter(service, TimeSpan.FromHours(1));
+        var hidden = service.State.PhotoId;
+
+        await service.HideAsync();
+
+        Assert.Equal("pool", service.State.SourceId);
+        Assert.NotEqual(hidden, service.State.PhotoId);
+    }
 }
